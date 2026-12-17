@@ -8,6 +8,8 @@ export function SiswaTab({ p }) {
     siswaHapus, setSiswaHapus, siswaHapusList, hapusSiswa, statusSiswa,
     cariSiswaKelola, setCariSiswaKelola,
     siswaDetailList, toggleYatim,
+    namaKelasBaru, setNamaKelasBaru, tambahKelas, hapusKelas, rombelBaru, setRombelBaru, buatRombel,
+    siswaPilih, setSiswaPilih, kelasTujuan, setKelasTujuan, pindahKelas,
   } = p;
 
   return (
@@ -20,11 +22,48 @@ export function SiswaTab({ p }) {
         <select value={kelasSiswa} onChange={e => setKelasSiswa(e.target.value)}>
           {kelasList.map(k => <option key={k} value={k}>{k}</option>)}
         </select>
+        {!/^KELAS [1-6]$/.test(kelasSiswa) && kelasSiswa && (
+          <button disabled={loadingSiswa} className="ghost-danger btn-icon" style={{ width: '100%' }} onClick={hapusKelas}>
+            <Icon name="trash" size={14} /> Hapus Kelas {kelasSiswa} (harus kosong)
+          </button>
+        )}
 
-        <label>Tambah Nama Siswa Baru</label>
-        <input value={namaBaru} onChange={e => setNamaBaru(e.target.value)} placeholder="Nama siswa baru" onKeyDown={e => e.key === 'Enter' && tambahSiswa()} />
+        <label>Buat Rombel KELAS 1–6 Sekaligus</label>
+        <input value={rombelBaru} onChange={e => setRombelBaru(e.target.value)} placeholder="rombel dipisah koma: A,B,C" maxLength={30} onKeyDown={e => e.key === 'Enter' && buatRombel()} />
+        <div className="hint-text">Contoh A,B,C → KELAS 1-A, 1-B, 1-C … 6-A, 6-B, 6-C. Yang sudah ada dilewati.</div>
+        <button disabled={loadingSiswa} onClick={buatRombel} className="btn-icon">
+          {loadingSiswa ? <span className="spinner" /> : <Icon name="plus" size={15} />} Buat Kelas Berrombel
+        </button>
+
+        <hr className="field-divider" />
+
+        <label>Tambah Kelas Baru (beri nama)</label>
+        <input value={namaKelasBaru} onChange={e => setNamaKelasBaru(e.target.value)} placeholder="contoh: KELAS 1-D" maxLength={30} onKeyDown={e => e.key === 'Enter' && tambahKelas()} />
+        <button disabled={loadingSiswa} onClick={tambahKelas} className="btn-icon">
+          {loadingSiswa ? <span className="spinner" /> : <Icon name="plus" size={15} />} Tambah Kelas
+        </button>
+
+        <hr className="field-divider" />
+
+        <label htmlFor="siswa-nama-baru">Tambah Nama Siswa Baru</label>
+        <textarea
+          id="siswa-nama-baru" rows={4} value={namaBaru} onChange={e => setNamaBaru(e.target.value)}
+          placeholder={'Satu nama per baris — boleh tempel banyak nama sekaligus dari Excel/Word\nAHMAD FAUZI\nSITI AMINAH'}
+        />
+        <div className="hint-text">Angkatan terisi otomatis dari tahun ajaran dan tingkat kelas — angkatan baru muncul sendiri tiap tahun ajaran.</div>
         <button disabled={loadingSiswa} onClick={tambahSiswa} className="btn-icon">
           {loadingSiswa ? <span className="spinner" /> : <Icon name="plus" size={15} />} Tambah Siswa
+        </button>
+
+        <hr className="field-divider" />
+
+        <label>Pindah {siswaPilih.length} Siswa Tercentang ke Kelas</label>
+        <select value={kelasTujuan} onChange={e => setKelasTujuan(e.target.value)}>
+          <option value="">— pilih kelas tujuan —</option>
+          {kelasList.filter(k => k !== kelasSiswa).map(k => <option key={k} value={k}>{k}</option>)}
+        </select>
+        <button disabled={loadingSiswa || siswaPilih.length === 0 || !kelasTujuan} onClick={pindahKelas} className="btn-icon">
+          {loadingSiswa ? <span className="spinner" /> : <Icon name="trendingUp" size={15} />} Pindahkan Kelas
         </button>
 
         <hr className="field-divider" />
@@ -51,13 +90,19 @@ export function SiswaTab({ p }) {
 
         <div className="table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
           <table className="matrix-table" style={{ tableLayout: 'auto' }}>
-            <thead><tr><th style={{ textAlign: 'left' }}>Nama Siswa</th><th>Yatim (SPP Gratis)</th></tr></thead>
+            <thead><tr>
+              <th style={{ width: 36 }}><input type="checkbox" checked={siswaHapusList.length > 0 && siswaPilih.length === siswaHapusList.length} onChange={e => setSiswaPilih(e.target.checked ? siswaHapusList : [])} title="Pilih semua" /></th>
+              <th style={{ textAlign: 'left' }}>Nama Siswa</th><th>Yatim (SPP Gratis)</th>
+            </tr></thead>
             <tbody>
-              {siswaHapusList.length === 0 && <tr><td colSpan={2} style={{ textAlign: 'center', color: 'var(--muted)' }}>Belum ada siswa di kelas ini</td></tr>}
+              {siswaHapusList.length === 0 && <tr><td colSpan={3} style={{ textAlign: 'center', color: 'var(--muted)' }}>Belum ada siswa di kelas ini</td></tr>}
               {siswaHapusList.filter(s => s.toLowerCase().includes(cariSiswaKelola.toLowerCase())).map(s => {
                 const yatim = siswaDetailList.find(d => d.nama === s)?.yatim || false;
                 return (
                   <tr key={s} className={s === siswaHapus ? 'selected' : ''} onClick={() => setSiswaHapus(s)} style={{ cursor: 'pointer' }}>
+                    <td onClick={e => e.stopPropagation()}>
+                      <input type="checkbox" checked={siswaPilih.includes(s)} onChange={e => setSiswaPilih(e.target.checked ? [...siswaPilih, s] : siswaPilih.filter(n => n !== s))} />
+                    </td>
                     <td style={{ textAlign: 'left' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <span className="avatar-sm">{initials(s)}</span> {s}

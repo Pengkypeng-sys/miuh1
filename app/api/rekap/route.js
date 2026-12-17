@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
-import { db, throwIfError, KELAS_LIST, fetchAllLogAktivitas, fetchAllRows } from '@/lib/db';
+import { db, throwIfError, daftarKelas, fetchAllLogAktivitas, fetchAllRows } from '@/lib/db';
 import { getSession } from '@/lib/auth';
-import { tanggalJakarta } from '@/lib/log';
+import { tanggalJakarta, deltaUangMasuk } from '@/lib/log';
 import { DEMO_MODE, DEMO_REKAP } from '@/lib/demoData';
 import { hitungStatus } from '@/lib/target';
-import { targetSebenarnya } from '@/lib/format';
+import { rincianTunggakan, itemWajibSiswa } from '@/lib/tunggakan';
+import { itemBerlaku } from '@/lib/kelasNama';
+import { muatHargaAngkatan, itemsUntukAngkatan } from '@/lib/harga';
 
 const VARIAN_ITEMS = ['PPDB', 'BUKU']; // item yang dipecah per Gel./Kelas Buku waktu ditampilin
 const NAMA_BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -14,10 +16,8 @@ function hitungTrenBulanan(logRows) {
   const perBulan = {}; // 'YYYY-MM' -> total
   logRows.forEach(r => {
     if (!r.waktu) return;
-    const isHapus = r.aksi === 'hapus-pembayaran';
-    if (!isHapus && !['submit-pembayaran', 'edit-manual', 'edit-langsung'].includes(r.aksi)) return;
-    const delta = isHapus ? -(Number(r.lama) || 0) : (Number(r.baru) || 0) - (Number(r.lama) || 0);
-    if (delta === 0 || (!isHapus && delta < 0)) return;
+    const delta = deltaUangMasuk(r);
+    if (delta === 0) return;
     const { tanggal } = tanggalJakarta(new Date(r.waktu));
     const [dd, mm, yyyy] = tanggal.split('/');
     const key = `${yyyy}-${mm}`;
@@ -39,10 +39,8 @@ function hitungTotalPerTahunAjaran(logRows) {
   const perTahunAjaran = {}; // "2025/2026" -> total
   logRows.forEach(r => {
     if (!r.waktu) return;
-    const isHapus = r.aksi === 'hapus-pembayaran';
-    if (!isHapus && !['submit-pembayaran', 'edit-manual', 'edit-langsung'].includes(r.aksi)) return;
-    const delta = isHapus ? -(Number(r.lama) || 0) : (Number(r.baru) || 0) - (Number(r.lama) || 0);
-    if (delta === 0 || (!isHapus && delta < 0)) return;
+    const delta = deltaUangMasuk(r);
+    if (delta === 0) return;
     const { tanggal } = tanggalJakarta(new Date(r.waktu));
     const [dd, mm, yyyy] = tanggal.split('/').map(Number);
     const tahunAwal = mm >= 7 ? yyyy : yyyy - 1; // Juli-Desember masuk tahun ajaran yang dimulai tahun itu
@@ -68,17 +66,18 @@ export async function GET(req) {
   const tanggalBayar = params.get('tanggalBayar') || tanggalJakarta().tanggal;
 
   try {
-    const kelasList = kelasFilter ? [kelasFilter] : KELAS_LIST;
+    const kelasList = kelasFilter ? [kelasFilter] : await daftarKelas();
 
     // Trend bulanan (6 bulan) & total per tahun ajaran (5 tahun) gak pernah butuh lebih dari ~6 tahun
     // ke belakang — batesin biar query gak makin berat tiap tahun ajaran nambah histori baru.
     const enamTahunLalu = new Date();
     enamTahunLalu.setFullYear(enamTahunLalu.getFullYear() - 6);
 
-    const [itemRows, siswaRows, logRows] = await Promise.all([
+    const [itemRows, siswaRows, logRows, harga] = await Promise.all([
       db().from('item_pembayaran').select('*').order('urutan').then(r => throwIfError(r)),
-      db().from('siswa').select('id, nama, kelas, created_at').in('kelas', kelasList).then(r => throwIfError(r)),
+      db().from('siswa').select('id, nama, kelas, angkatan, created_at').in('kelas', kelasList).then(r => throwIfError(r)),
       fetchAllRows('log_aktivitas', 'waktu, aksi, lama, baru', q => q.gte('waktu', enamTahunLalu.toISOString())),
+      muatHargaAngkatan(),
     ]);
 
     const perKelas = kelasList.map(kelas => ({ kelas, totalSiswa: 0, lunasCount: 0, persenLunas: 0 }));
@@ -137,35 +136,15 @@ export async function GET(req) {
       siswaRows.forEach(s => {
         const idx = perKelasIdx[s.kelas];
         perKelas[idx].totalSiswa++;
-        const applicableItems = itemRows.filter(it => !it.kelas_scope || it.kelas_scope.includes(s.kelas));
+        const applicableItems = itemsUntukAngkatan(itemRows.filter(it => itemBerlaku(it, s.kelas)), s.angkatan, harga);
         const pay = paymentsBySiswa[s.id] || {};
-        // Tabungan Wajib sifatnya nabung sukarela, bukan kewajiban — jangan ikut nentuin status "Lunas".
-        // PPDB/BUKU dipecah jadi banyak baris varian (tiap gelombang/jenis kelamin/kelas buku) tapi 1 siswa
-        // cuma kepake 1 varian — jangan tuntut siswa "lunas" di varian ORANG LAIN yang emang gak dia pilih.
-        // Item yang belum ada satu pun siswa sekelas yang bayar (misal ujian akhir semester yang belum
-        // waktunya) juga gak dihitung — daripada 0% terus sepanjang tahun nunggu semua item "kebuka".
-        const itemDibuka = itemDibukaPerKelas[s.kelas] || new Set();
-        const itemsWajib = applicableItems.filter(it =>
-          it.nama !== 'TABUNGAN WAJIB'
-          && (!(it.nama.startsWith('PPDB') || /^BUKU \d/.test(it.nama)) || pay[it.id])
-          && itemDibuka.has(it.id)
-        );
+        const itemsWajib = itemWajibSiswa(applicableItems, pay, itemDibukaPerKelas[s.kelas] || new Set());
         const semuaLunas = itemsWajib.length > 0 && itemsWajib.every(it => hitungStatus(pay[it.id]?.nominal ?? '', it.target) === 'lunas');
         if (semuaLunas) perKelas[idx].lunasCount++;
 
         // piutang: total kurang bayar per siswa dari item yang belum lunas
-        let kurangTotal = 0;
-        const itemKurang = [];
-        applicableItems.forEach(it => {
-          const p = pay[it.id];
-          const target = targetSebenarnya(it.nama, p?.keterangan, it.target);
-          const status = hitungStatus(p?.nominal ?? '', target);
-          if (status === 'lunas') return;
-          const kurang = target - (Number(p?.nominal) || 0);
-          if (kurang <= 0) return;
-          kurangTotal += kurang;
-          itemKurang.push({ nama: it.nama, kurang });
-        });
+        const itemKurang = rincianTunggakan(applicableItems, pay).filter(r => r.kurang > 0).map(r => ({ nama: r.nama, kurang: r.kurang }));
+        const kurangTotal = itemKurang.reduce((sum, r) => sum + r.kurang, 0);
         if (kurangTotal > 0) {
           const hariSejakDaftar = s.created_at ? Math.floor((Date.now() - new Date(s.created_at).getTime()) / 86400000) : 0;
           piutang.push({ kelas: s.kelas, siswa: s.nama, kurang: kurangTotal, items: itemKurang, lewat30: hariSejakDaftar > 30 });

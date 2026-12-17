@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import ExcelJS from 'exceljs';
-import { db, throwIfError, fetchAllRows, KELAS_LIST } from '@/lib/db';
+import { db, throwIfError, fetchAllRows, daftarKelas } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { tanggalJakarta } from '@/lib/log';
 import { DEMO_MODE } from '@/lib/demoData';
@@ -26,7 +26,7 @@ export async function GET(req) {
   if (DEMO_MODE) {
     rows = [{ kelas: 'KELAS 1', siswa: 'Contoh Siswa', item: 'SPP', nominal: 100000 }];
   } else {
-    const kelasList = session.role === 'guru' && session.kelas ? [session.kelas] : KELAS_LIST;
+    const kelasList = session.role === 'guru' && session.kelas ? [session.kelas] : await daftarKelas();
     const [itemRows, siswaRows] = await Promise.all([
       db().from('item_pembayaran').select('id, nama').then(r => throwIfError(r)),
       db().from('siswa').select('id, nama, kelas').in('kelas', kelasList).then(r => throwIfError(r)),

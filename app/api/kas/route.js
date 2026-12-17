@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, throwIfError, fetchAllLogAktivitas, fetchAllRows } from '@/lib/db';
 import { getSession } from '@/lib/auth';
-import { tanggalJakarta } from '@/lib/log';
+import { tanggalJakarta, deltaUangMasuk } from '@/lib/log';
 import { DEMO_MODE } from '@/lib/demoData';
 
 const DEMO_KAS = {
@@ -66,10 +66,8 @@ function hitungTrend7Hari(logRows, pengeluaranRows) {
   const perHari = {}; // 'YYYY-MM-DD' -> { masuk, keluar }
   logRows.forEach(r => {
     if (!r.waktu) return;
-    const isHapus = r.aksi === 'hapus-pembayaran';
-    if (!isHapus && !['submit-pembayaran', 'edit-manual', 'edit-langsung'].includes(r.aksi)) return;
-    const delta = isHapus ? -(Number(r.lama) || 0) : (Number(r.baru) || 0) - (Number(r.lama) || 0);
-    if (delta === 0 || (!isHapus && delta < 0)) return;
+    const delta = deltaUangMasuk(r);
+    if (delta === 0) return;
     const key = tanggalJakarta(new Date(r.waktu)).tanggal.split('/').reverse().join('-');
     if (!perHari[key]) perHari[key] = { masuk: 0, keluar: 0 };
     perHari[key].masuk += delta;
@@ -99,10 +97,8 @@ function hitungRekapBulanan(logRows, pengeluaranRows) {
   const perBulan = {}; // 'YYYY-MM' -> { masuk, keluar, perKategori }
   logRows.forEach(r => {
     if (!r.waktu) return;
-    const isHapus = r.aksi === 'hapus-pembayaran';
-    if (!isHapus && !['submit-pembayaran', 'edit-manual', 'edit-langsung'].includes(r.aksi)) return;
-    const delta = isHapus ? -(Number(r.lama) || 0) : (Number(r.baru) || 0) - (Number(r.lama) || 0);
-    if (delta === 0 || (!isHapus && delta < 0)) return;
+    const delta = deltaUangMasuk(r);
+    if (delta === 0) return;
     const { tanggal } = tanggalJakarta(new Date(r.waktu));
     const [dd, mm, yyyy] = tanggal.split('/');
     const key = `${yyyy}-${mm}`;
@@ -165,8 +161,8 @@ export async function GET(req) {
     let masuk = 0;
     logRows.forEach(r => {
       if (!r.waktu) return;
-      const isHapus = r.aksi === 'hapus-pembayaran';
-      if (!isHapus && !['submit-pembayaran', 'edit-manual', 'edit-langsung'].includes(r.aksi)) return;
+      const delta = deltaUangMasuk(r);
+      if (delta === 0) return;
       const { tanggal: tgl, jam } = tanggalJakarta(new Date(r.waktu));
       if (modeBulan) {
         const [dd, mm, yyyy] = tgl.split('/');
@@ -174,11 +170,9 @@ export async function GET(req) {
       } else if (!semua && tgl !== tanggal) return;
       // Data yang dihapus harus ngurangin "uang masuk" balik — kalau kagak, uang yang udah dihapus
       // (misal salah input terus dihapus) tetep keitung masuk selamanya.
-      const delta = isHapus ? -(Number(r.lama) || 0) : (Number(r.baru) || 0) - (Number(r.lama) || 0);
-      if (delta === 0) return;
-      if (!isHapus && delta < 0) return;
       masuk += delta;
-      transaksiMasuk.push({ tanggal: tgl, jam, user: r.user_name, kelas: r.kelas, siswa: r.siswa, item: isHapus ? `${r.item} (dihapus)` : r.item, nominal: delta, metode: r.metode || '-' });
+      const labelItem = r.aksi === 'hapus-pembayaran' ? `${r.item} (dihapus)` : r.aksi === 'tarik-tabungan' ? `${r.item} (dipakai bayar)` : r.item;
+      transaksiMasuk.push({ tanggal: tgl, jam, user: r.user_name, kelas: r.kelas, siswa: r.siswa, item: labelItem, nominal: delta, metode: r.metode || '-' });
     });
 
     const transaksiKeluar = [];

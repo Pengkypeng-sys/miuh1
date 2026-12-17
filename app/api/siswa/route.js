@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
-import { db, throwIfError, KELAS_LIST } from '@/lib/db';
+import { db, throwIfError, kelasValid } from '@/lib/db';
+import { angkatanUntuk } from '@/lib/kelasNama';
+import { daftarNamaSiswa } from '@/lib/format';
 import { getSession, kelasDiizinkan } from '@/lib/auth';
-import { logAction } from '@/lib/log';
+import { logAction, tanggalJakarta } from '@/lib/log';
 import { DEMO_MODE, DEMO_SISWA } from '@/lib/demoData';
 
 export async function GET(req) {
@@ -15,7 +17,7 @@ export async function GET(req) {
     const list = (DEMO_SISWA[kelas] || ['Contoh Siswa 1', 'Contoh Siswa 2']).sort((a, b) => a.localeCompare(b, 'id'));
     return NextResponse.json(detail ? list.map(nama => ({ nama, yatim: false })) : list);
   }
-  if (!KELAS_LIST.includes(kelas) || !kelasDiizinkan(session, kelas)) return NextResponse.json([]);
+  if (!(await kelasValid(kelas)) || !kelasDiizinkan(session, kelas)) return NextResponse.json([]);
 
   try {
     const rows = throwIfError(await db().from('siswa').select('nama, yatim').eq('kelas', kelas));
@@ -34,7 +36,7 @@ export async function PATCH(req) {
 
   const { kelas, nama, yatim } = await req.json();
   if (DEMO_MODE) return NextResponse.json({ sukses: true });
-  if (!KELAS_LIST.includes(kelas) || !nama) return NextResponse.json({ sukses: false, pesan: 'Data gak valid' });
+  if (!(await kelasValid(kelas)) || !nama) return NextResponse.json({ sukses: false, pesan: 'Data gak valid' });
 
   try {
     throwIfError(await db().from('siswa').update({ yatim: !!yatim }).eq('kelas', kelas).eq('nama', nama));
@@ -51,24 +53,36 @@ export async function POST(req) {
   if (session.role !== 'admin') return NextResponse.json({ sukses: false, pesan: 'Hanya admin yang bisa mengelola siswa' });
 
   const { kelas, nama } = await req.json();
-  if (!nama || !nama.trim()) return NextResponse.json({ sukses: false, pesan: 'Nama tidak boleh kosong' });
-  const namaFinal = nama.trim().toUpperCase();
+  const daftarNama = daftarNamaSiswa(nama);
+  if (daftarNama.length === 0) return NextResponse.json({ sukses: false, pesan: 'Nama tidak boleh kosong' });
+  if (daftarNama.length > 300) return NextResponse.json({ sukses: false, pesan: 'Maksimal 300 nama sekali tambah' });
+  if (daftarNama.some(n => n.length > 100)) return NextResponse.json({ sukses: false, pesan: 'Ada nama lebih dari 100 karakter' });
 
-  if (DEMO_MODE) return NextResponse.json({ sukses: true, pesan: `${namaFinal} berhasil ditambahkan ke ${kelas} (demo, gak tersimpan)` });
-  if (!KELAS_LIST.includes(kelas)) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
+  if (DEMO_MODE) return NextResponse.json({ sukses: true, pesan: `${daftarNama.length} siswa berhasil ditambahkan ke ${kelas} (demo, gak tersimpan)` });
+  if (!(await kelasValid(kelas))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
 
   try {
-    const angkatan = new Date().getFullYear() - (KELAS_LIST.indexOf(kelas)); // KELAS 1 -> tahun ini, KELAS 2 -> tahun lalu, dst
-    // unique(nama, kelas) di tabel siswa yang nolak duplikat — gak perlu lock manual kayak versi Sheets,
-    // constraint DB nolak insert kedua kalau ada 2 request bareng, salah satunya bakal dapet error 23505.
-    const { error } = await db().from('siswa').insert({ nama: namaFinal, kelas, angkatan });
-    if (error) {
-      if (error.code === '23505') return NextResponse.json({ sukses: false, pesan: 'Nama siswa sudah ada di kelas ini' });
-      throw new Error(error.message);
-    }
+    const [, bulan, tahun] = tanggalJakarta().tanggal.split('/').map(Number);
+    const angkatan = angkatanUntuk(kelas, tahun, bulan);
+    // unique(nama, kelas) nolak duplikat — yang sudah ada dilewati (ignoreDuplicates), sisanya masuk. `data` = baris yang benar-benar baru.
+    const { data, error } = await db().from('siswa')
+      .upsert(daftarNama.map(n => ({ nama: n, kelas, angkatan })), { onConflict: 'nama,kelas', ignoreDuplicates: true })
+      .select('nama');
+    if (error) throw new Error(error.message);
 
-    await logAction(session.username, 'tambah-siswa', kelas, namaFinal, '', '', '');
-    return NextResponse.json({ sukses: true, pesan: `${namaFinal} berhasil ditambahkan ke ${kelas}` });
+    const baru = new Set(data.map(r => r.nama));
+    const dilewati = daftarNama.filter(n => !baru.has(n));
+    if (baru.size === 0) return NextResponse.json({ sukses: false, pesan: daftarNama.length === 1 ? 'Nama siswa sudah ada di kelas ini' : `Semua ${daftarNama.length} nama sudah ada di kelas ini` });
+
+    throwIfError(await db().from('log_aktivitas').insert([...baru].map(n => ({
+      waktu: new Date().toISOString(), user_name: session.username, aksi: 'tambah-siswa', kelas, siswa: n, item: '', lama: '', baru: '', metode: '',
+    }))));
+    return NextResponse.json({
+      sukses: true, angkatan,
+      pesan: baru.size === 1 && dilewati.length === 0
+        ? `${[...baru][0]} berhasil ditambahkan ke ${kelas}`
+        : `${baru.size} siswa ditambahkan ke ${kelas} (angkatan ${angkatan})` + (dilewati.length ? `. Dilewati karena sudah ada: ${dilewati.join(', ')}` : ''),
+    });
   } catch (e) {
     console.error('POST /api/siswa gagal:', e);
     return NextResponse.json({ sukses: false, pesan: 'Gagal tambah siswa: ' + e.message });
@@ -82,7 +96,7 @@ export async function DELETE(req) {
 
   const { kelas, nama } = await req.json();
   if (DEMO_MODE) return NextResponse.json({ sukses: true, pesan: `${nama} berhasil dihapus (demo, gak tersimpan)` });
-  if (!KELAS_LIST.includes(kelas)) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
+  if (!(await kelasValid(kelas))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
 
   try {
     // Sebelum dihapus, catat "hapus-pembayaran" buat tiap item yang udah dibayar siswa ini — biar Kas
@@ -107,5 +121,35 @@ export async function DELETE(req) {
   } catch (e) {
     console.error('DELETE /api/siswa gagal:', e);
     return NextResponse.json({ sukses: false, pesan: 'Gagal hapus siswa: ' + e.message });
+  }
+}
+
+// Pindahin siswa (1 atau banyak) dari 1 kelas ke kelas lain. Data pembayaran ikut otomatis (foreign key siswa_id).
+export async function PUT(req) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ sukses: false, pesan: 'Belum login' }, { status: 401 });
+  if (session.role !== 'admin') return NextResponse.json({ sukses: false, pesan: 'Hanya admin yang bisa memindahkan siswa' }, { status: 403 });
+
+  const { kelas, namaList, kelasTujuan } = await req.json();
+  if (!Array.isArray(namaList) || namaList.length === 0) return NextResponse.json({ sukses: false, pesan: 'Pilih minimal 1 siswa' });
+  if (kelas === kelasTujuan) return NextResponse.json({ sukses: false, pesan: 'Kelas tujuan harus beda dari kelas asal' });
+  if (DEMO_MODE) return NextResponse.json({ sukses: true, pesan: `${namaList.length} siswa dipindah ke ${kelasTujuan} (demo, gak tersimpan)` });
+  if (!(await kelasValid(kelas)) || !(await kelasValid(kelasTujuan))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
+
+  try {
+    const pindah = [], gagal = [];
+    for (const nama of namaList) {
+      // unique(nama, kelas) nolak kalau nama yang sama udah ada di kelas tujuan (error 23505)
+      const { data, error } = await db().from('siswa').update({ kelas: kelasTujuan }).eq('kelas', kelas).eq('nama', nama).select('id');
+      if (error) { gagal.push(`${nama} (${error.code === '23505' ? `sudah ada di ${kelasTujuan}` : error.message})`); continue; }
+      if (!data.length) { gagal.push(`${nama} (tidak ditemukan)`); continue; }
+      pindah.push(nama);
+      await logAction(session.username, 'pindah-kelas', kelas, nama, `${kelas} → ${kelasTujuan}`, kelas, kelasTujuan);
+    }
+    const pesan = `${pindah.length} siswa dipindah ke ${kelasTujuan}` + (gagal.length ? `. Gagal: ${gagal.join(', ')}` : '');
+    return NextResponse.json({ sukses: pindah.length > 0, pesan });
+  } catch (e) {
+    console.error('PUT /api/siswa gagal:', e);
+    return NextResponse.json({ sukses: false, pesan: 'Gagal pindah kelas: ' + e.message });
   }
 }

@@ -2,11 +2,12 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from '@/lib/icons';
-import { onlyDigits, BUKU_KELAS_MAP, TAB_META } from '@/lib/format';
+import { onlyDigits, BUKU_KELAS_MAP, TAB_META, METODE_TABUNGAN, rp, targetSebenarnya, nominalEfektif, daftarNamaSiswa } from '@/lib/format';
+import { angkatanUntuk } from '@/lib/kelasNama';
 import { LoadingScreen } from '@/components/LoadingScreen';
 import { LisensiExpiredScreen, LoginScreen } from '@/components/LoginScreen';
 import { Sidebar } from '@/components/Sidebar';
-import { UserMenu } from '@/components/UserMenu';
+import { Topbar } from '@/components/Topbar';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { BayarTab } from '@/components/tabs/BayarTab';
 import { SiswaTab } from '@/components/tabs/SiswaTab';
@@ -15,6 +16,7 @@ import { KenaikanTab } from '@/components/tabs/KenaikanTab';
 import { KasTab } from '@/components/tabs/KasTab';
 import { LogTab } from '@/components/tabs/LogTab';
 import { RekapTab } from '@/components/tabs/RekapTab';
+import { DashboardTab } from '@/components/dashboard/DashboardTab';
 import { AkunTab } from '@/components/tabs/AkunTab';
 
 const fadeSlide = {
@@ -37,6 +39,7 @@ export default function Home() {
   const [loginInfo, setLoginInfo] = useState(null);
   const [tab, setTab] = useState('bayar');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [cariDashboard, setCariDashboard] = useState('');
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -48,6 +51,9 @@ export default function Home() {
   const [siswaList, setSiswaList] = useState([]);
   const [siswa, setSiswa] = useState('');
   const [itemList, setItemList] = useState([]);
+  const [hargaSiswa, setHargaSiswa] = useState({}); // { [item_id]: target } buat siswa terpilih — harga beda tiap angkatan
+  // Daftar item buat form Pembayaran: target sudah disesuaikan angkatan siswa terpilih (tanpa siswa = harga standar)
+  const itemListEfektif = itemList.map(i => (hargaSiswa[i.kolom] != null ? { ...i, target: hargaSiswa[i.kolom] } : i));
   const [kolom, setKolom] = useState('');
   const [checkedItems, setCheckedItems] = useState(new Set());
   const [nominalPerItem, setNominalPerItem] = useState({});
@@ -87,6 +93,10 @@ export default function Home() {
   const [siswaHapus, setSiswaHapus] = useState('');
   const [statusSiswa, setStatusSiswa] = useState(null);
   const [cariSiswaKelola, setCariSiswaKelola] = useState('');
+  const [namaKelasBaru, setNamaKelasBaru] = useState('');
+  const [rombelBaru, setRombelBaru] = useState('A,B,C');
+  const [siswaPilih, setSiswaPilih] = useState([]); // nama siswa yang dicentang buat dipindah kelas
+  const [kelasTujuan, setKelasTujuan] = useState('');
   const [namaItemBaru, setNamaItemBaru] = useState('');
   const [targetItemBaru, setTargetItemBaru] = useState('');
   const [kelasItemBaru, setKelasItemBaru] = useState([]);
@@ -135,8 +145,8 @@ export default function Home() {
   const [loadingKenaikan, setLoadingKenaikan] = useState(false);
   const [statusKenaikan, setStatusKenaikan] = useState(null);
 
-  function askConfirm(title, message, onConfirm) {
-    setConfirmDialog({ title, message, onConfirm });
+  function askConfirm(title, message, onConfirm, opts = {}) {
+    setConfirmDialog({ title, message, onConfirm, ...opts });
   }
 
   useEffect(() => {
@@ -144,6 +154,7 @@ export default function Home() {
       if (res.expired) { setLisensiExpired(true); setLisensiPesan(res.pesan); setChecking(false); return; }
       if (res.sukses) {
         setNama(res.nama); setRole(res.role); setKelasGuru(res.kelas || null); setLoggedIn(true);
+        setTab(res.role === 'admin' ? 'dashboard' : 'bayar');
         setLisensiInfo(res.lisensi || null);
         setLoginInfo(res.loginInfo || null);
         if (res.lisensi?.peringatan) setLisensiPeringatan(res.lisensi);
@@ -173,6 +184,7 @@ export default function Home() {
   }, [kelas]);
 
   function loadSiswaKelola() {
+    setSiswaPilih([]); setKelasTujuan('');
     if (!kelasSiswa) return;
     fetch(`/api/siswa?kelas=${encodeURIComponent(kelasSiswa)}`).then(r => r.json()).then(list => { setSiswaHapusList(list); setSiswaHapus(list[0] || ''); });
     fetch(`/api/siswa?kelas=${encodeURIComponent(kelasSiswa)}&detail=1`).then(r => r.json()).then(list => setSiswaDetailList(Array.isArray(list) ? list : []));
@@ -185,10 +197,16 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (!kelas || !siswa) { setItemValues({}); return; }
+    if (!kelas || !siswa) { setItemValues({}); setHargaSiswa({}); return; }
     loadItemValues();
+    loadHargaSiswa();
     loadSppBulanan();
   }, [kelas, siswa]);
+
+  async function loadHargaSiswa() {
+    const res = await fetch(`/api/harga-siswa?kelas=${encodeURIComponent(kelas)}&siswa=${encodeURIComponent(siswa)}`).then(r => r.json()).catch(() => ({}));
+    setHargaSiswa(res && res.sukses === false ? {} : res);
+  }
 
   async function loadSppBulanan() {
     if (!kelas || !siswa) { setSppBulananStatus({ perBulan: {}, target: 0 }); return; }
@@ -224,6 +242,7 @@ export default function Home() {
     if (res.expired) { setLisensiExpired(true); setLisensiPesan(res.pesan); return; }
     if (res.sukses) {
       setNama(res.nama); setRole(res.role); setKelasGuru(res.kelas || null); setLoggedIn(true); setLoginMsg(null);
+      setTab(res.role === 'admin' ? 'dashboard' : 'bayar');
       setLisensiInfo(res.lisensi || null);
       setLoginInfo({ waktu: Date.now(), ua: navigator.userAgent });
       if (res.lisensi?.peringatan) setLisensiPeringatan(res.lisensi);
@@ -293,6 +312,15 @@ export default function Home() {
   async function tambahPengeluaran() {
     if (loadingPengeluaran) return; // cegah double-submit (klik dobel/cepat)
     if (!ketPengeluaran.trim() || !nominalPengeluaran) { alert('Isi keterangan dan nominal dulu'); return; }
+    askConfirm('Cek Pengeluaran', 'Pastikan data pengeluaran sudah benar sebelum dicatat.', () => { setConfirmDialog(null); kirimPengeluaran(); }, {
+      tone: 'primary', confirmLabel: 'Catat Pengeluaran', cancelLabel: 'Periksa Lagi',
+      rows: [{ label: 'Keterangan', value: ketPengeluaran.trim() }, { label: 'Kategori', value: kategoriPengeluaran }],
+      total: { label: 'Nominal', value: rp(onlyDigits(nominalPengeluaran)) },
+    });
+  }
+
+  async function kirimPengeluaran() {
+    if (loadingPengeluaran) return;
     setLoadingPengeluaran(true);
     const res = await fetch('/api/kas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keterangan: ketPengeluaran, nominal: onlyDigits(nominalPengeluaran), kategori: kategoriPengeluaran }) }).then(r => r.json());
     setLoadingPengeluaran(false);
@@ -329,6 +357,47 @@ export default function Home() {
 
     if (daftarBayar.length === 0 && !(tabunganOn && onlyDigits(tabunganNominal))) { alert('Centang minimal 1 item dan isi nominalnya'); return; }
 
+    // Bayar pakai Tabungan Wajib: saldo harus cukup, dan tidak boleh dipakai buat nyetor tabungan itu sendiri / koreksi nilai
+    if (metodeBayar === METODE_TABUNGAN) {
+      if (tabunganOn && onlyDigits(tabunganNominal)) { alert('Setoran Tabungan Wajib gak bisa dibayar pakai Tabungan Wajib — ganti metode ke Cash/Transfer/QRIS'); return; }
+      if (daftarBayar.some(d => d.mode === 'set')) { alert('Koreksi nilai (mode timpa) gak bisa pakai metode Tabungan Wajib'); return; }
+      const butuh = daftarBayar.reduce((s, d) => s + nominalEfektif(d.nominal), 0);
+      const saldo = Number(itemValues[itemList.find(i => i.nama === 'TABUNGAN WAJIB')?.kolom]) || 0;
+      if (butuh > saldo) { alert(`Saldo Tabungan Wajib ${siswa} Rp ${saldo.toLocaleString('id-ID')} kurang dari total pembayaran Rp ${butuh.toLocaleString('id-ID')}`); return; }
+    }
+    // Cek dulu: tampilkan rincian apa yang akan disimpan, baru benar-benar disimpan kalau dikonfirmasi.
+    const rupiah = nominalEfektif;
+    const rows = daftarBayar.map(d => {
+      const item = itemListEfektif.find(i => String(i.kolom) === String(d.kolom));
+      const nama = item?.nama || `Item #${d.kolom}`;
+      const nominal = rupiah(d.nominal);
+      const target = targetSebenarnya(nama, d.keterangan, item?.target || 0);
+      const sebelum = Number(itemValues[d.kolom]) || 0;
+      const sesudah = d.mode === 'set' ? nominal : sebelum + nominal;
+      const sub = [
+        d.mode === 'set' ? 'KOREKSI: nilai ditimpa jadi nominal ini' : null,
+        Number(d.nominal) < 1000 ? `Diketik ${d.nominal} → otomatis dikali 1000` : null,
+        d.keterangan || null,
+        target > 0 ? `Setelah ini Rp ${sesudah.toLocaleString('id-ID')} dari Rp ${target.toLocaleString('id-ID')} — ${sesudah >= target ? 'lunas' : `sisa Rp ${(target - sesudah).toLocaleString('id-ID')}`}` : null,
+      ].filter(Boolean).join(' · ');
+      return { label: nama, sub, value: rp(nominal), nominal };
+    });
+    if (tabunganOn && onlyDigits(tabunganNominal)) {
+      const nominal = rupiah(onlyDigits(tabunganNominal));
+      rows.push({ label: 'TABUNGAN WAJIB (setoran)', sub: 'Ditambahkan ke saldo tabungan', value: rp(nominal), nominal });
+    }
+    const totalBayar = rows.reduce((s, r) => s + r.nominal, 0);
+    if (metodeBayar === METODE_TABUNGAN) {
+      const saldo = Number(itemValues[itemList.find(i => i.nama === 'TABUNGAN WAJIB')?.kolom]) || 0;
+      rows.push({ label: 'Saldo Tabungan Wajib', sub: 'Dipotong otomatis', value: `${rp(saldo)} → ${rp(saldo - totalBayar)}` });
+    }
+    askConfirm('Cek Pembayaran', `${siswa} (${kelas}) — metode ${metodeBayar}. Periksa rincian di bawah sebelum disimpan.`, () => { setConfirmDialog(null); prosesBayar(daftarBayar); }, {
+      tone: 'primary', confirmLabel: 'Simpan Pembayaran', cancelLabel: 'Periksa Lagi',
+      rows: rows.map(({ nominal, ...r }) => r), total: { label: 'Total dibayar', value: rp(totalBayar) },
+    });
+  }
+
+  async function prosesBayar(daftarBayar) {
     setLoadingBtn(true);
 
     // Tabungan Wajib disimpan sebagai item sendiri (laporan terpisah dari SPP) — auto-bikin itemnya kalau belum ada
@@ -350,8 +419,8 @@ export default function Home() {
         body: JSON.stringify({ kelas, siswa, kolom: k, nominal, metode: metodeBayar, mode, keterangan }),
       }).then(r => r.json());
       if (cekSessionExpired(res)) { setLoadingBtn(false); return; }
-      hasil.push({ ...res, nominalSetor: Number(nominal), mode });
-      if (res.sukses) setItemValues(prev => ({ ...prev, [k]: res.total }));
+      hasil.push({ ...res, nominalSetor: nominalEfektif(nominal), mode });
+      if (res.sukses) setItemValues(prev => ({ ...prev, [k]: res.total, ...(res.tabunganKolom && { [res.tabunganKolom]: res.saldoTabungan }) }));
     }
 
     // Catet ke tabel spp_bulanan juga (dual-write) — buat nge-lock bulan yang udah lunas di checkbox
@@ -371,7 +440,9 @@ export default function Home() {
     setStatusBayar({
       sukses: gagal.length === 0,
       pesan: sukses.length
-        ? `Berhasil ${sukses.length} item via ${metodeBayar}: ${sukses.map(h => h.item).join(', ')}` + (gagal.length ? `. Gagal: ${gagal.map(g => g.pesan).join('; ')}` : '')
+        ? `Berhasil ${sukses.length} item via ${metodeBayar}: ${sukses.map(h => h.item).join(', ')}`
+          + (metodeBayar === METODE_TABUNGAN ? `. Saldo Tabungan Wajib sekarang Rp ${Number(sukses[sukses.length - 1].saldoTabungan).toLocaleString('id-ID')}` : '')
+          + (gagal.length ? `. Gagal: ${gagal.map(g => g.pesan).join('; ')}` : '')
         : gagal.map(g => g.pesan).join('; '),
     });
 
@@ -423,9 +494,27 @@ export default function Home() {
     }
   }
 
-  async function tambahSiswa() {
+  // Boleh tempel banyak nama sekaligus (satu per baris). Angkatan ditentukan otomatis dari tahun ajaran + tingkat kelas.
+  function tambahSiswa() {
     if (loadingSiswa) return; // cegah double-submit (klik dobel/cepat)
-    if (!namaBaru.trim()) { alert('Isi nama siswa dulu'); return; }
+    const daftar = daftarNamaSiswa(namaBaru);
+    if (daftar.length === 0) { alert('Isi nama siswa dulu'); return; }
+    const sekarang = new Date();
+    const angkatan = angkatanUntuk(kelasSiswa, sekarang.getFullYear(), sekarang.getMonth() + 1);
+    const sudahAda = daftar.filter(n => siswaHapusList.includes(n));
+    askConfirm(
+      'Cek Siswa Baru',
+      `${daftar.length} siswa akan ditambahkan ke ${kelasSiswa} (angkatan ${angkatan}).` + (sudahAda.length ? ` ${sudahAda.length} nama sudah ada di kelas ini dan akan dilewati.` : ''),
+      () => { setConfirmDialog(null); kirimSiswa(); },
+      {
+        tone: 'primary', confirmLabel: `Tambahkan ${daftar.length - sudahAda.length} Siswa`, cancelLabel: 'Periksa Lagi',
+        rows: daftar.map((n, i) => ({ label: `${i + 1}. ${n}`, value: sudahAda.includes(n) ? 'sudah ada' : '' })),
+      },
+    );
+  }
+
+  async function kirimSiswa() {
+    if (loadingSiswa) return;
     setLoadingSiswa(true);
     const res = await fetch('/api/siswa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, nama: namaBaru }) }).then(r => r.json());
     setLoadingSiswa(false);
@@ -452,6 +541,71 @@ export default function Home() {
       loadSiswaKelola();
       if (kelasSiswa === kelas) fetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(setSiswaList);
     });
+  }
+
+  // Admin doang yang bisa nambah/hapus kelas, jadi daftar kelas gak perlu dikunci ke kelas guru.
+  function refreshKelasList() {
+    return fetch('/api/kelas').then(r => r.json()).then(list => { if (Array.isArray(list)) setKelasList(list); return list; });
+  }
+
+  async function tambahKelas() {
+    if (loadingSiswa) return;
+    if (!namaKelasBaru.trim()) { alert('Isi nama kelas dulu'); return; }
+    setLoadingSiswa(true);
+    const res = await fetch('/api/kelas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: namaKelasBaru }) }).then(r => r.json());
+    setLoadingSiswa(false);
+    if (cekSessionExpired(res)) return;
+    setStatusSiswa(res);
+    popupSukses('Kelas Ditambahkan', res);
+    if (res.sukses) { setNamaKelasBaru(''); await refreshKelasList(); setKelasSiswa(res.nama); }
+  }
+
+  // Bikin KELAS 1-6 x rombel sekaligus (misal A,B,C -> KELAS 1-A ... KELAS 6-C)
+  async function buatRombel() {
+    if (loadingSiswa) return;
+    if (!rombelBaru.trim()) { alert('Isi kode rombel dulu, misal A,B,C'); return; }
+    setLoadingSiswa(true);
+    const res = await fetch('/api/kelas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rombel: rombelBaru }) }).then(r => r.json());
+    setLoadingSiswa(false);
+    if (cekSessionExpired(res)) return;
+    setStatusSiswa(res);
+    popupSukses('Kelas Dibuat', res);
+    if (res.sukses) await refreshKelasList();
+  }
+
+  function hapusKelas() {
+    askConfirm('Hapus Kelas', `Yakin hapus kelas ${kelasSiswa}? Kelas harus sudah kosong.`, async () => {
+      if (loadingSiswa) return;
+      setConfirmDialog(null);
+      setLoadingSiswa(true);
+      const res = await fetch('/api/kelas', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: kelasSiswa }) }).then(r => r.json());
+      setLoadingSiswa(false);
+      if (cekSessionExpired(res)) return;
+      setStatusSiswa(res);
+      if (res.sukses) {
+        const list = await refreshKelasList();
+        setKelasSiswa(list[0] || '');
+        if (kelas === kelasSiswa) setKelas(list[0] || '');
+      }
+    });
+  }
+
+  function pindahKelas() {
+    if (siswaPilih.length === 0) { alert('Centang siswa yang mau dipindah dulu'); return; }
+    if (!kelasTujuan || kelasTujuan === kelasSiswa) { alert('Pilih kelas tujuan yang beda dari kelas asal'); return; }
+    askConfirm('Pindah Kelas', `Pindahkan ${siswaPilih.length} siswa dari ${kelasSiswa} ke ${kelasTujuan}? Data pembayarannya ikut pindah.`, async () => {
+      if (loadingSiswa) return;
+      setConfirmDialog(null);
+      setLoadingSiswa(true);
+      const res = await fetch('/api/siswa', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, namaList: siswaPilih, kelasTujuan }) }).then(r => r.json());
+      setLoadingSiswa(false);
+      if (cekSessionExpired(res)) return;
+      setStatusSiswa(res);
+      popupSukses('Siswa Dipindahkan', res);
+      loadSiswaKelola();
+      if (kelasSiswa === kelas || kelasTujuan === kelas) fetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(setSiswaList);
+      loadRekap();
+    }, { tone: 'primary', confirmLabel: 'Ya, Pindahkan', cancelLabel: 'Batal' });
   }
 
   async function tambahItem() {
@@ -522,7 +676,7 @@ export default function Home() {
   function kenaikanKelas() {
     askConfirm(
       'Kenaikan Kelas Tahunan',
-      'Ini bakal mindahin SEMUA siswa: KELAS 1→2→3→4→5→6→ALUMNI, sekaligus. Data pembayaran (termasuk tunggakan) ikut pindah utuh, gak dihapus. KELAS 1 bakal kosong siap diisi siswa baru. Aksi ini gak bisa dibatalin gampang — yakin lanjut?',
+      'Ini bakal mindahin SEMUA siswa naik 1 tingkat, rombel tetap (KELAS 1-A→2-A, … KELAS 6→ALUMNI), sekaligus. Kelas tujuan yang belum ada dibuat otomatis. Data pembayaran (termasuk tunggakan) ikut pindah utuh, gak dihapus. Kelas tingkat 1 bakal kosong siap diisi siswa baru. Aksi ini gak bisa dibatalin gampang — yakin lanjut?',
       async () => {
         setConfirmDialog(null);
         setLoadingKenaikan(true);
@@ -534,7 +688,8 @@ export default function Home() {
         if (res.sukses) {
           loadSiswaKelola();
         }
-      }
+      },
+      { confirmLabel: 'Ya, Jalankan Kenaikan', cancelLabel: 'Batal' }
     );
   }
 
@@ -551,20 +706,20 @@ export default function Home() {
     );
   }
 
-  const visibleTabs = role === 'admin' ? ['rekap', 'bayar', 'siswa', 'item', 'kenaikan', 'kas', 'log', 'akun']
+  const visibleTabs = role === 'admin' ? ['dashboard', 'rekap', 'bayar', 'siswa', 'item', 'kenaikan', 'kas', 'log', 'akun']
     : role === 'guru' ? ['bayar']
     : [];
   const meta = TAB_META[tab];
 
   // Satu bungkusan prop buat semua tab — daripada nulis puluhan prop manual per komponen.
   const p = {
-    nama, role, loginInfo, popupSukses,
+    nama, role, loginInfo, popupSukses, askConfirm, setConfirmDialog,
     kelas, setKelas, kelasList, siswa, setSiswa, siswaList,
     ppdbOn, setPpdbOn, ppdbGel, setPpdbGel, ppdbGender, setPpdbGender, ppdbNominal, setPpdbNominal,
     bukuOn, setBukuOn, bukuKelasPilih, setBukuKelasPilih, bukuNominal, setBukuNominal,
     sppOn, setSppOn, sppBulan, setSppBulan, sppNominal, setSppNominal, tabunganOn, setTabunganOn, tabunganNominal, setTabunganNominal,
     sppBulananStatus,
-    itemList, checkedItems, toggleCheckedItem, nominalPerItem, setNominalPerItem, modePerItem, setModePerItem,
+    itemList, itemListBayar: itemListEfektif, checkedItems, toggleCheckedItem, nominalPerItem, setNominalPerItem, modePerItem, setModePerItem,
     role, metodeBayar, setMetodeBayar, loadingBtn, submitData, statusBayar, kwitansi, setKwitansi,
     showKwitansiPopup, setShowKwitansiPopup,
     itemValues, loadingRingkasan, kolom, setKolom,
@@ -572,6 +727,8 @@ export default function Home() {
 
     kelasSiswa, setKelasSiswa, namaBaru, setNamaBaru, tambahSiswa, loadingSiswa,
     siswaHapus, setSiswaHapus, siswaHapusList, hapusSiswa, statusSiswa,
+    namaKelasBaru, setNamaKelasBaru, tambahKelas, hapusKelas, rombelBaru, setRombelBaru, buatRombel,
+    siswaPilih, setSiswaPilih, kelasTujuan, setKelasTujuan, pindahKelas,
     siswaDetailList, toggleYatim,
     cariSiswaKelola, setCariSiswaKelola,
     namaItemBaru, setNamaItemBaru, targetItemBaru, setTargetItemBaru,
@@ -588,6 +745,7 @@ export default function Home() {
 
     tanggalLog, setTanggalLog, logData, loadingLog, loadLog,
 
+    cariDashboard,
     rekap, loadRekap, rekapKelasFilter, setRekapKelasFilter, tanggalBayarFilter, setTanggalBayarFilter,
     kelasDetailPilih, setKelasDetailPilih, cariSiswaDetail, setCariSiswaDetail,
     bulanDetailPilih, setBulanDetailPilih, tahunDetailPilih, setTahunDetailPilih,
@@ -603,14 +761,10 @@ export default function Home() {
       />
 
       <div className="main">
-        <div className="main-topbar">
-          <div>
-            <div className="breadcrumb">{tab === 'rekap' ? 'Dashboard' : <>Dashboard <span>/</span> <span className="current">{meta.title}</span></>}</div>
-            <h1><span className="ic-badge"><Icon name={meta.icon} size={16} /></span> {meta.title}</h1>
-            <div className="desc">{meta.desc}</div>
-          </div>
-          <UserMenu nama={nama} role={role} doLogout={doLogout} />
-        </div>
+        <Topbar
+          tab={tab} meta={meta} nama={nama} role={role} doLogout={doLogout}
+          onMenu={() => setMobileMenuOpen(true)} cari={cariDashboard} setCari={setCariDashboard}
+        />
 
         {lisensiPeringatan && (
           <div className="license-warning no-print">
@@ -626,6 +780,7 @@ export default function Home() {
             {tab === 'kenaikan' && role === 'admin' && <KenaikanTab p={p} />}
             {tab === 'kas' && <KasTab p={p} />}
             {tab === 'log' && role === 'admin' && <LogTab p={p} />}
+            {tab === 'dashboard' && role === 'admin' && <DashboardTab p={p} />}
             {tab === 'rekap' && <RekapTab p={p} />}
             {tab === 'akun' && <AkunTab p={p} />}
           </motion.div>

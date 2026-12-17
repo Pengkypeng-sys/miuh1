@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { db, throwIfError, KELAS_LIST, targetSppKelas } from '@/lib/db';
+import { db, throwIfError, kelasValid, targetSppKelas } from '@/lib/db';
 import { getSession, kelasDiizinkan } from '@/lib/auth';
+import { itemBerlaku } from '@/lib/kelasNama';
 import { DEMO_MODE, DEMO_ITEMS } from '@/lib/demoData';
 
 // Catatan kompatibilitas: field `kolom` di response dulu artinya nomor kolom sheet,
@@ -14,13 +15,13 @@ export async function GET(req) {
   if (DEMO_MODE) return NextResponse.json(DEMO_ITEMS);
 
   const kelas = new URL(req.url).searchParams.get('kelas');
-  if (!KELAS_LIST.includes(kelas) || !kelasDiizinkan(session, kelas)) return NextResponse.json([]);
+  if (!(await kelasValid(kelas)) || !kelasDiizinkan(session, kelas)) return NextResponse.json([]);
 
   try {
     const rows = throwIfError(await db().from('item_pembayaran').select('*').order('urutan'));
     const targetSpp = await targetSppKelas(kelas);
     const items = rows
-      .filter(it => !it.kelas_scope || it.kelas_scope.includes(kelas))
+      .filter(it => itemBerlaku(it, kelas))
       .map(it => ({ nama: it.nama, kolom: it.id, target: it.nama === 'SPP' ? targetSpp : it.target, icon: it.icon, kategori: it.kategori, urutan: it.urutan }));
     return NextResponse.json(items);
   } catch (e) {

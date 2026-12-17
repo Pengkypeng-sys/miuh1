@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { db, throwIfError, KELAS_LIST } from '@/lib/db';
+import { db, throwIfError, daftarKelas, kelasValid } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { DEMO_MODE } from '@/lib/demoData';
 import { SPP_TARGET_PER_KELAS } from '@/lib/format';
+import { targetSppDari } from '@/lib/kelasNama';
 
 // Target SPP per kelas — beda tahun ajaran, bisa beda angka lagi, jadi harus bisa diedit admin
 // (bukan hardcode di kode) lewat halaman Jenis Pembayaran.
@@ -14,8 +15,8 @@ export async function GET() {
   try {
     const rows = throwIfError(await db().from('spp_target').select('kelas, target'));
     const byKelas = Object.fromEntries(rows.map(r => [r.kelas, Number(r.target) || 0]));
-    // Fallback ke default kalau ada kelas yang belum kesimpen row-nya di tabel.
-    const hasil = Object.fromEntries(KELAS_LIST.map(k => [k, byKelas[k] ?? SPP_TARGET_PER_KELAS[k] ?? 0]));
+    // Kelas tanpa row sendiri ikut target tingkatnya (KELAS 1-A -> KELAS 1), lalu default kode.
+    const hasil = Object.fromEntries((await daftarKelas()).map(k => [k, targetSppDari(byKelas, k)]));
     return NextResponse.json(hasil);
   } catch (e) {
     console.error('GET /api/spp-target gagal:', e);
@@ -30,7 +31,7 @@ export async function PUT(req) {
 
   const { kelas, target } = await req.json();
   if (DEMO_MODE) return NextResponse.json({ sukses: true });
-  if (!KELAS_LIST.includes(kelas)) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
+  if (!(await kelasValid(kelas))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
 
   try {
     throwIfError(await db().from('spp_target').upsert({ kelas, target: Number(target) || 0 }, { onConflict: 'kelas' }));

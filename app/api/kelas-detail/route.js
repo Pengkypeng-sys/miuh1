@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
-import { db, throwIfError, KELAS_LIST, targetSppKelas, fetchAllRows } from '@/lib/db';
+import { db, throwIfError, daftarKelas, targetSppKelas, fetchAllRows } from '@/lib/db';
 import { getSession, kelasDiizinkan } from '@/lib/auth';
+import { itemBerlaku } from '@/lib/kelasNama';
+import { muatHargaAngkatan, hargaItem, hargaSpp } from '@/lib/harga';
 import { tanggalJakarta } from '@/lib/log';
 import { BULAN_LIST } from '@/lib/format';
 import { DEMO_MODE, DEMO_SISWA, DEMO_ITEMS } from '@/lib/demoData';
@@ -28,7 +30,8 @@ export async function GET(req) {
     return NextResponse.json({ items: DEMO_ITEMS, siswa });
   }
 
-  if (kelasArr.length === 0 || !kelasArr.every(k => KELAS_LIST.includes(k) && kelasDiizinkan(session, k))) {
+  const kelasSah = await daftarKelas();
+  if (kelasArr.length === 0 || !kelasArr.every(k => kelasSah.includes(k) && kelasDiizinkan(session, k))) {
     return NextResponse.json({ items: [], siswa: [] });
   }
 
@@ -40,14 +43,17 @@ export async function GET(req) {
     const targetContoh = targetPerKelas[kelasArr[0]];
     // SPP normal: 1 kolom sesuai bulan/tahun yang dipilih. Mode "semua bulan": 12 kolom sekaligus.
     const items = itemRows
-      .filter(it => !it.kelas_scope || kelasArr.some(k => it.kelas_scope.includes(k)))
+      .filter(it => kelasArr.some(k => itemBerlaku(it, k)))
       .flatMap(it => {
         if (it.nama !== 'SPP') return [{ nama: it.nama, kolom: it.id, target: it.target }];
         if (semuaBulan) return BULAN_LIST.map((b, i) => ({ nama: `SPP ${b}`, kolom: `spp-${i + 1}`, target: targetContoh }));
         return [{ nama: `SPP ${BULAN_LIST[bulanSpp - 1] || ''}`, kolom: 'spp', target: targetContoh }];
       });
 
-    const siswaRows = throwIfError(await db().from('siswa').select('id, nama, kelas, yatim').in('kelas', kelasArr));
+    const [siswaRows, harga] = await Promise.all([
+      db().from('siswa').select('id, nama, kelas, angkatan, yatim').in('kelas', kelasArr).then(r => throwIfError(r)),
+      muatHargaAngkatan(),
+    ]);
     if (siswaRows.length === 0) return NextResponse.json({ items, siswa: [] });
 
     const siswaIds = siswaRows.map(s => s.id);
@@ -77,7 +83,7 @@ export async function GET(req) {
     const siswa = siswaRows
       .map(s => {
         const pay = bySiswa[s.id] || {};
-        const targetSiswa = targetPerKelas[s.kelas] ?? targetContoh;
+        const targetSiswa = hargaSpp(s.angkatan, harga, targetPerKelas[s.kelas] ?? targetContoh);
         return {
           nama: s.nama,
           kelas: s.kelas,
@@ -90,6 +96,8 @@ export async function GET(req) {
             return [it.kolom, pay[it.kolom]?.nominal ?? ''];
           })),
           keterangan: Object.fromEntries(items.map(it => [it.kolom, pay[it.kolom]?.keterangan || ''])),
+          // Harga tiap kolom buat siswa ini (beda tiap angkatan) — header kolom `items[].target` cuma harga standar.
+          targets: Object.fromEntries(items.map(it => [it.kolom, typeof it.kolom === 'string' ? targetSiswa : hargaItem({ id: it.kolom, target: it.target }, s.angkatan, harga)])),
         };
       })
       .sort((a, b) => a.kelas.localeCompare(b.kelas) || a.nama.localeCompare(b.nama, 'id'));

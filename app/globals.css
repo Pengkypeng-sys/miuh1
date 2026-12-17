@@ -2,14 +2,45 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Dipakai di beberapa inline style lama — jangan dihapus, biar gak perlu ubah tiap file satu-satu */
+/* ===== PALET — diambil dari public/logo-mi.png (hijau lambang, emas padi, netral abu) =====
+   Channel RGB dipakai tailwind.config.js (mendukung opacity: bg-primary/20). */
 :root {
-  --primary: #003527;
-  --primary-light: #dcece5;
-  --muted: #5c6b64;
-  --gold: #92660a;
-  --border: #e1e3e4;
-  --bg-soft: #f3f4f5;
+  --c-primary: 10 140 76;               /* hijau logo #0c9c54, digelapkan sedikit biar teks putih tetap terbaca */
+  --c-primary-dark: 7 101 58;           /* turunan hijau tua logo #0c6c3c */
+  --c-primary-container: 6 48 31;       /* sidebar gelap — turunan primary */
+  --c-on-primary-container: 159 220 185;
+  --c-primary-fixed: 205 238 219;
+  --c-primary-fixed-variant: 7 101 58;
+  --c-secondary: 10 140 76;
+  --c-secondary-container: 205 238 219;
+  --c-accent: 242 183 5;                /* emas padi di logo */
+  --c-accent-container: 253 242 204;
+  --c-gold: 138 97 0;
+  --c-gold-container: 253 242 204;
+  --c-surface: 244 247 245;
+  --c-surface-bright: 244 247 245;
+  --c-surface-dim: 216 222 219;
+  --c-surface-container: 235 239 237;
+  --c-surface-container-low: 240 244 242;
+  --c-surface-container-lowest: 255 255 255;
+  --c-surface-container-high: 225 231 228;
+  --c-surface-container-highest: 217 224 220;
+  --c-on-surface: 20 32 26;
+  --c-on-surface-variant: 68 81 74;
+  --c-outline: 108 121 115;
+  --c-outline-variant: 197 206 201;
+  --c-error: 186 26 26;
+  --c-error-container: 255 218 214;
+
+  /* Dipakai di beberapa inline style lama — jangan dihapus, biar gak perlu ubah tiap file satu-satu */
+  --primary: rgb(var(--c-primary));
+  --primary-dark: rgb(var(--c-primary-dark));
+  --accent: rgb(var(--c-accent));
+  --primary-light: rgb(var(--c-primary-fixed));
+  --muted: rgb(var(--c-on-surface-variant));
+  --gold: rgb(var(--c-gold));
+  --border: rgb(var(--c-surface-container-high));
+  --bg-soft: rgb(var(--c-surface-container-low));
 }
 
 @layer base {
@@ -22,11 +53,12 @@
   }
   h2 { @apply text-center text-on-surface m-0 mb-1 text-xl font-bold tracking-tight; }
   label { @apply block mt-3.5 font-semibold text-sm text-on-surface-variant; }
-  select, input {
+  select, input, textarea {
     @apply w-full mt-1.5 rounded-lg border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-sm text-on-surface transition-all;
     font-family: inherit;
   }
-  select:focus, input:focus { @apply outline-none border-primary bg-white ring-2 ring-primary/15; }
+  select:focus, input:focus, textarea:focus { @apply outline-none border-primary bg-white ring-2 ring-primary/15; }
+  textarea { @apply resize-y; }
   /* Checkbox/radio jangan ikut kena w-full/padding dari rule input di atas — biar gak stretch selebar parent */
   input[type="checkbox"], input[type="radio"] {
     @apply w-4 h-4 m-0 p-0 border rounded bg-white accent-primary flex-shrink-0;
@@ -86,9 +118,9 @@
   /* ===== APP SHELL ===== */
   .app-shell { @apply flex min-h-screen; }
   .sidebar {
-    @apply w-[260px] flex-shrink-0 text-primary-fixed bg-primary-container
-    flex flex-col p-3.5 sticky top-0 shadow-xl;
+    @apply w-[256px] flex-shrink-0 text-on-primary-container flex flex-col p-3.5 sticky top-0 overflow-y-auto;
     height: 100vh;
+    background: linear-gradient(180deg, rgb(var(--c-primary-container)) 0%, color-mix(in srgb, rgb(var(--c-primary-container)) 72%, black) 100%);
   }
   .sidebar-brand { @apply flex items-center gap-2.5 px-2 pt-1.5 pb-6; }
   .sidebar-brand .logo-img { @apply w-9 h-9 object-contain flex-shrink-0 rounded-full bg-white/10 p-0.5; }
@@ -100,9 +132,10 @@
     text-primary-fixed/80 mb-0.5 transition-all;
   }
   .nav-item:hover { @apply bg-white/10 text-white translate-x-0.5; }
-  .nav-item.active { @apply text-white; }
+  .nav-item.active { @apply text-white font-semibold; }
   .nav-item .ic { @apply w-[18px] h-[18px] inline-flex items-center justify-center flex-shrink-0; }
-  .nav-pill { @apply absolute inset-0 bg-secondary rounded-lg shadow-md z-0; }
+  .nav-pill { @apply absolute inset-0 bg-primary rounded-lg shadow-md z-0; }
+  .nav-pill::before { content: ''; @apply absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-accent; }
   .nav-group-header { @apply text-primary-fixed/70; }
   .nav-subgroup { @apply pl-3 mt-px border-l-[1.5px] border-white/10 ml-5; }
   .nav-subgroup .nav-item { @apply text-[13.5px] px-3 py-2; }
@@ -119,21 +152,31 @@
 
   .main { @apply flex-1 min-w-0; }
   .main-topbar {
-    @apply flex items-center justify-between px-8 py-4.5 bg-white/80 backdrop-blur-md
+    @apply flex items-center gap-3 px-8 py-3.5 bg-white/85 backdrop-blur-md
     border-b border-surface-container-high sticky top-0 z-[5];
   }
-  .breadcrumb { @apply text-[11.5px] text-on-surface-variant mb-1 flex items-center gap-1.5; }
+  .topbar-title { @apply flex-1 min-w-0; }
+  .breadcrumb { @apply text-[11.5px] text-on-surface-variant mb-0.5 flex items-center gap-1.5; }
   .breadcrumb .current { @apply text-primary font-semibold; }
   .main-topbar h1 { @apply text-[17.5px] m-0 font-extrabold tracking-tight flex items-center gap-2.5; }
   .main-topbar h1 .ic-badge {
     @apply w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center text-sm flex-shrink-0 shadow-sm;
   }
   .main-topbar .desc { @apply text-[12.5px] text-on-surface-variant mt-0.5; }
+  .topbar-search { @apply relative w-full max-w-[340px]; }
+  .topbar-search input { @apply mt-0 pl-10 pr-3 py-2 rounded-full bg-surface-container-low border-transparent; }
+  .topbar-search input:focus { @apply bg-white border-primary; }
+  .topbar-search .search-ic { @apply absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none flex; }
+  .topbar-menu-btn {
+    @apply hidden w-10 h-10 p-0 m-0 flex-shrink-0 items-center justify-center rounded-xl
+    bg-transparent text-on-surface border border-surface-container-high shadow-none;
+  }
+  .topbar-menu-btn:hover { @apply bg-surface-container-low brightness-100 shadow-none; }
   .topbar-greeting { @apply text-right; }
   .topbar-greeting .g-txt { @apply text-[13px] text-on-surface-variant; }
   .topbar-greeting .g-txt b { @apply text-primary; }
   .topbar-greeting .g-role { @apply text-[11px] text-on-surface-variant uppercase tracking-wide mt-0.5; }
-  @media (max-width: 720px) { .topbar-greeting { display: none; } }
+  @media (max-width: 1100px) { .topbar-greeting { display: none; } }
 
   /* ===== USER MENU ===== */
   .user-menu { @apply relative flex items-center gap-3; }
@@ -155,7 +198,7 @@
     font-semibold text-sm shadow-none justify-start;
   }
   .user-menu-logout:hover { @apply bg-rose-50 brightness-100 shadow-none; }
-  @media (max-width: 720px) { .user-menu { display: none; } }
+  .user-menu-dropdown { max-width: calc(100vw - 24px); }
   /* Fade/slide transisi antar tab udah dihandle Framer Motion (motion.div key={tab} di page.js) —
      JANGAN tambah CSS animation di sini juga, dua-duanya rebutan opacity/transform bikin
      AnimatePresence macet nungguin "exit" yang gak pernah kelar (konten lama nyangkut). */
@@ -178,18 +221,18 @@
     @apply w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 text-white transition-transform shadow-sm;
   }
   .stat-tile:hover .stat-tile-icon { @apply scale-105 -rotate-3; }
-  .stat-tile-blue { @apply bg-blue-50 border-blue-100; }
-  .stat-tile-blue .stat-tile-icon { @apply bg-blue-600; }
-  .stat-tile-blue .value { @apply text-blue-700; }
+  .stat-tile-blue { @apply bg-surface-container-low border-surface-container-high; }
+  .stat-tile-blue .stat-tile-icon { @apply bg-on-surface-variant; }
+  .stat-tile-blue .value { @apply text-on-surface; }
   .stat-tile-green { @apply bg-primary-fixed/20 border-primary-fixed/40; }
   .stat-tile-green .stat-tile-icon { @apply bg-primary; }
   .stat-tile-green .value { @apply text-primary; }
-  .stat-tile-amber { @apply bg-amber-50 border-amber-100; }
-  .stat-tile-amber .stat-tile-icon { @apply bg-amber-600; }
-  .stat-tile-amber .value { @apply text-amber-700; }
-  .stat-tile-rose { @apply bg-rose-50 border-rose-100; }
-  .stat-tile-rose .stat-tile-icon { @apply bg-rose-600; }
-  .stat-tile-rose .value { @apply text-rose-700; }
+  .stat-tile-amber { @apply bg-accent-container/60 border-accent/30; }
+  .stat-tile-amber .stat-tile-icon { @apply bg-accent text-on-surface; }
+  .stat-tile-amber .value { @apply text-gold; }
+  .stat-tile-rose { @apply bg-primary-fixed/20 border-primary-fixed/40; }
+  .stat-tile-rose .stat-tile-icon { @apply bg-primary-dark; }
+  .stat-tile-rose .value { @apply text-primary-dark; }
   .stat-tile .value { @apply text-2xl font-extrabold text-on-surface mt-0.5 leading-tight tracking-tight; }
 
   /* ===== SECTION / PANEL ===== */
@@ -370,32 +413,31 @@
 
   .hidden { display: none; }
 
-  .mobile-menu-btn { display: none; }
-  .mobile-menu-backdrop { @apply fixed inset-0 bg-black/35 z-[19]; animation: fadeIn .15s ease; }
-  .mobile-menu-dropdown {
-    @apply fixed left-2 right-2 z-20 bg-primary-container rounded-xl p-2 shadow-2xl border border-white/10;
-    top: 52px; animation: menuSlide .2s cubic-bezier(.22,1,.36,1); transform-origin: top center;
+  /* Drawer menu (HP): sidebar yang sama, geser dari kiri */
+  .drawer-backdrop { @apply fixed inset-0 z-40 bg-black/45 opacity-0 pointer-events-none transition-opacity duration-200; }
+  .drawer-backdrop.open { @apply opacity-100 pointer-events-auto; }
+  .sidebar-drawer {
+    @apply fixed left-0 top-0 bottom-0 z-50 w-[280px] max-w-[85vw] flex flex-col p-3.5 overflow-y-auto
+    text-on-primary-container shadow-2xl -translate-x-full transition-[transform,visibility] duration-200 invisible;
+    background: linear-gradient(180deg, rgb(var(--c-primary-container)) 0%, color-mix(in srgb, rgb(var(--c-primary-container)) 72%, black) 100%);
   }
-  @keyframes menuSlide { from { opacity: 0; transform: translateY(-8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
-  .mobile-menu-dropdown .nav-item { @apply mb-0.5 px-3 py-2.5 text-sm; }
-  .mobile-menu-user { @apply flex items-center gap-2.5 px-3 py-2.5 my-1.5 border-t border-b border-white/10; }
-  .mobile-menu-user .avatar { @apply w-8 h-8 rounded-full bg-secondary text-white flex items-center justify-center text-[13px] font-bold flex-shrink-0; }
-  .mobile-menu-user .n { @apply text-white text-[13px] font-semibold; }
-  .mobile-menu-user .r { @apply text-[11px] text-on-primary-container uppercase; }
-  .mobile-menu-dropdown .nav-item:last-child { @apply text-rose-300; }
+  .sidebar-drawer.open { @apply translate-x-0 visible; }
+  .drawer-close { @apply absolute right-2.5 top-2.5 w-9 h-9 p-0 m-0 flex items-center justify-center rounded-lg bg-white/10 text-white shadow-none; }
+  .drawer-close:hover { @apply bg-white/20 brightness-100 shadow-none; }
+  .drawer-user { @apply flex items-center gap-2.5 px-3 py-3 mt-auto border-t border-white/10; }
+  .drawer-user .avatar { @apply w-9 h-9 rounded-full bg-primary text-white flex items-center justify-center text-[13px] font-bold flex-shrink-0; }
+  .drawer-user .n { @apply text-white text-[13px] font-semibold; }
+  .drawer-user .r { @apply text-[11px] text-on-primary-container uppercase; }
+  .drawer-logout { @apply text-rose-300; }
+  @media (min-width: 721px) { .drawer-backdrop, .sidebar-drawer { display: none; } }
 
   @media (max-width: 720px) {
-    .app-shell { flex-direction: column; }
-    .sidebar { width: 100%; height: auto; position: sticky; top: 0; z-index: 10; flex-direction: row; align-items: center; padding: 8px 10px; gap: 8px; }
-    .sidebar-brand { display: flex; padding: 0; gap: 8px; flex-shrink: 0; }
-    .sidebar-brand div { display: none; }
-    .sidebar-brand .logo-img { width: 28px; height: 28px; }
-    .nav-section-label { display: none; }
-    .sidebar nav { display: none; }
-    .mobile-menu-btn { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex-shrink: 0; margin: 0; padding: 0; background: rgba(255,255,255,0.08); border-radius: 9px; font-size: 16px; color: white; }
-    .mobile-menu-btn:hover { background: rgba(255,255,255,0.14); }
-    .sidebar-footer { display: none; }
-    .main-topbar { padding: 14px 18px; }
+    .sidebar { display: none; }
+    .topbar-menu-btn { display: flex; }
+    .main-topbar { flex-wrap: wrap; row-gap: 10px; }
+    .topbar-search { order: 3; max-width: none; flex-basis: 100%; }
+    .main-topbar { padding: 10px 14px; }
+    .breadcrumb, .main-topbar .desc { display: none; }
     .main-topbar h1 { font-size: 16px; }
     .main-content { padding: 16px; }
     .stat-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
@@ -464,10 +506,10 @@
   .print-only { display: none; }
   .print-only-siswa { display: none; } /* kebalikan .print-only — cuma keliatan pas cetak PDF per siswa */
   .siswa-print-card table { width: 100%; }
-  .print-kop { @apply flex items-center gap-3.5 pb-2.5 mb-3; border-bottom: 3px double #1a7a4c; }
+  .print-kop { @apply flex items-center gap-3.5 pb-2.5 mb-3; border-bottom: 3px double var(--primary); }
   .print-kop-logo { @apply w-11 h-11 object-contain; }
   .print-kop-sekolah { @apply text-[15px] font-extrabold text-black uppercase; letter-spacing: .3px; }
-  .print-kop-judul { @apply text-[12.5px] text-[#1a7a4c] font-bold mt-1; }
+  .print-kop-judul { @apply text-[12.5px] text-primary font-bold mt-1; }
   .print-kop-tanggal { @apply text-[10.5px] text-gray-500 mt-0.5; }
 }
 
@@ -493,7 +535,7 @@
   .matrix-table th:first-child, .matrix-table td:first-child { width: 13%; text-align: left; padding-left: 6px; }
   .matrix-table td:first-child { font-weight: 600; color: #222; }
   .matrix-table thead th {
-    background: #1a7a4c !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact;
+    background: var(--primary) !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact;
     white-space: normal; line-height: 1.25; font-weight: 700; letter-spacing: .2px; padding: 6px 3px;
   }
   .matrix-table tbody tr:nth-child(even) { background: #f4f8f6 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }

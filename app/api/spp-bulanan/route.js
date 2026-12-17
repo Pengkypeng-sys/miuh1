@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
-import { db, throwIfError, KELAS_LIST, findSiswaId, targetSppKelas } from '@/lib/db';
+import { db, throwIfError, kelasValid, findSiswaId, targetSppKelas } from '@/lib/db';
 import { getSession, kelasDiizinkan } from '@/lib/auth';
 import { tanggalJakarta } from '@/lib/log';
+import { muatHargaAngkatan, hargaSpp } from '@/lib/harga';
 import { BULAN_LIST } from '@/lib/format';
 import { DEMO_MODE } from '@/lib/demoData';
 
@@ -14,15 +15,15 @@ export async function GET(req) {
   const kelas = params.get('kelas');
   const siswa = params.get('siswa');
   const tahun = Number(params.get('tahun')) || Number(tanggalJakarta().tanggal.split('/')[2]);
-  if (!KELAS_LIST.includes(kelas) || !siswa) return NextResponse.json({ perBulan: {}, target: 0 });
+  if (!(await kelasValid(kelas)) || !siswa) return NextResponse.json({ perBulan: {}, target: 0 });
   if (!kelasDiizinkan(session, kelas)) return NextResponse.json({ perBulan: {}, target: 0 });
   if (DEMO_MODE) return NextResponse.json({ perBulan: {}, target: 70000 });
 
   try {
-    const siswaRow = throwIfError(await db().from('siswa').select('id, yatim').eq('kelas', kelas).eq('nama', siswa).maybeSingle());
+    const siswaRow = throwIfError(await db().from('siswa').select('id, yatim, angkatan').eq('kelas', kelas).eq('nama', siswa).maybeSingle());
     if (!siswaRow) return NextResponse.json({ perBulan: {}, target: 0 });
 
-    const target = await targetSppKelas(kelas);
+    const target = hargaSpp(siswaRow.angkatan, await muatHargaAngkatan(), await targetSppKelas(kelas));
     // Siswa yatim gratis SPP — semua bulan dianggap lunas tanpa nunggu setoran beneran.
     if (siswaRow.yatim) {
       const perBulan = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, target]));
@@ -47,7 +48,7 @@ export async function POST(req) {
 
   const { kelas, siswa, bulanList, nominal, tahun } = await req.json();
   if (DEMO_MODE) return NextResponse.json({ sukses: true });
-  if (!KELAS_LIST.includes(kelas)) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
+  if (!(await kelasValid(kelas))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
   if (!kelasDiizinkan(session, kelas)) return NextResponse.json({ sukses: false, pesan: 'Gak bisa akses kelas ini' });
   if (!Array.isArray(bulanList) || bulanList.length === 0) return NextResponse.json({ sukses: false, pesan: 'Pilih minimal 1 bulan' });
 

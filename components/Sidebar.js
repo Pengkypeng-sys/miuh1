@@ -1,20 +1,20 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from '@/lib/icons';
 import { TAB_META, NAV_GROUPS, initials } from '@/lib/format';
 
-function NavRow({ t, tab, setTab, onClick }) {
+function NavRow({ t, tab, setTab, onClick, pillId }) {
   return (
     <div className={`nav-item ${tab === t ? 'active' : ''}`} onClick={onClick || (() => setTab(t))} style={{ position: 'relative' }}>
-      {tab === t && <motion.div layoutId="navPill" className="nav-pill" transition={{ type: 'spring', stiffness: 380, damping: 32 }} />}
+      {tab === t && <motion.div layoutId={pillId} className="nav-pill" transition={{ type: 'spring', stiffness: 380, damping: 32 }} />}
       <span className="ic" style={{ position: 'relative' }}><Icon name={TAB_META[t].icon} size={17} /></span>
       <span style={{ position: 'relative' }}>{TAB_META[t].title}</span>
     </div>
   );
 }
 
-function NavList({ visibleTabs, tab, setTab, onNavigate }) {
+function NavList({ visibleTabs, tab, setTab, onNavigate, pillId }) {
   const groupedTabs = new Set(NAV_GROUPS.flatMap(g => g.tabs));
   const [openGroup, setOpenGroup] = useState(() => {
     const active = NAV_GROUPS.find(g => g.tabs.includes(tab));
@@ -24,7 +24,7 @@ function NavList({ visibleTabs, tab, setTab, onNavigate }) {
   return (
     <nav>
       {visibleTabs.filter(t => !groupedTabs.has(t)).map(t => (
-        <NavRow key={t} t={t} tab={tab} setTab={setTab} onClick={() => { setTab(t); onNavigate?.(); }} />
+        <NavRow key={t} t={t} tab={tab} setTab={setTab} pillId={pillId} onClick={() => { setTab(t); onNavigate?.(); }} />
       ))}
 
       {NAV_GROUPS.map(g => {
@@ -49,7 +49,7 @@ function NavList({ visibleTabs, tab, setTab, onNavigate }) {
                 >
                   <div className="nav-subgroup">
                     {tabsInGroup.map(t => (
-                      <NavRow key={t} t={t} tab={tab} setTab={setTab} onClick={() => { setTab(t); onNavigate?.(); }} />
+                      <NavRow key={t} t={t} tab={tab} setTab={setTab} pillId={pillId} onClick={() => { setTab(t); onNavigate?.(); }} />
                     ))}
                   </div>
                 </motion.div>
@@ -62,38 +62,51 @@ function NavList({ visibleTabs, tab, setTab, onNavigate }) {
   );
 }
 
+function Brand() {
+  return (
+    <div className="sidebar-brand">
+      <img src="/logo-mi.png" alt="Logo MI Unwanul Huda 1" className="logo-img" />
+      <div>Dashboard<br /><small>MI Unwanul Huda 1</small></div>
+    </div>
+  );
+}
+
+// Sidebar desktop + drawer HP memakai isi yang sama; drawer dibuka dari tombol menu di Topbar.
 export function Sidebar({ visibleTabs, tab, setTab, nama, role, doLogout, mobileMenuOpen, setMobileMenuOpen, lisensiInfo }) {
+  const tutup = () => setMobileMenuOpen(false);
+  const footer = lisensiInfo && !lisensiInfo.expired && (
+    <div className="sidebar-footer">Masa aktif: <b>{lisensiInfo.hariTersisa} hari</b> lagi</div>
+  );
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e) => { if (e.key === 'Escape') tutup(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
+
   return (
     <>
       <aside className="sidebar">
-        <div className="sidebar-brand">
-          <img src="/logo-mi.png" alt="Logo MI Unwanul Huda 1" className="logo-img" />
-          <div>Dashboard<br /><small>MI Unwanul Huda 1</small></div>
-        </div>
-
+        <Brand />
         <div className="nav-section-label">Menu</div>
-        <NavList visibleTabs={visibleTabs} tab={tab} setTab={setTab} />
-
-        {lisensiInfo && !lisensiInfo.expired && (
-          <div className="sidebar-footer">Masa aktif: <b>{lisensiInfo.hariTersisa} hari</b> lagi</div>
-        )}
-
-        <button className="mobile-menu-btn" onClick={() => setMobileMenuOpen(v => !v)} aria-label="Menu"><Icon name="menu" size={18} /></button>
+        <NavList visibleTabs={visibleTabs} tab={tab} setTab={setTab} pillId="navPillDesktop" />
+        {footer}
       </aside>
 
-      {mobileMenuOpen && (
-        <>
-          <div className="mobile-menu-backdrop" onClick={() => setMobileMenuOpen(false)} />
-          <div className="mobile-menu-dropdown">
-            <NavList visibleTabs={visibleTabs} tab={tab} setTab={setTab} onNavigate={() => setMobileMenuOpen(false)} />
-            <div className="mobile-menu-user">
-              <div className="avatar">{initials(nama)}</div>
-              <div className="who"><div className="n">{nama}</div><div className="r">{role}</div></div>
-            </div>
-            <div className="nav-item" onClick={doLogout}><span className="ic"><Icon name="logout" size={17} /></span> Logout</div>
-          </div>
-        </>
-      )}
+      <div className={`drawer-backdrop ${mobileMenuOpen ? 'open' : ''}`} onClick={tutup} />
+      <aside className={`sidebar-drawer ${mobileMenuOpen ? 'open' : ''}`} aria-hidden={!mobileMenuOpen} aria-label="Menu navigasi">
+        <button type="button" className="drawer-close" onClick={tutup} aria-label="Tutup menu"><Icon name="x" size={18} /></button>
+        <Brand />
+        <div className="nav-section-label">Menu</div>
+        <NavList visibleTabs={visibleTabs} tab={tab} setTab={setTab} onNavigate={tutup} pillId="navPillDrawer" />
+        <div className="drawer-user">
+          <div className="avatar">{initials(nama)}</div>
+          <div><div className="n">{nama}</div><div className="r">{role}</div></div>
+        </div>
+        <div className="nav-item drawer-logout" onClick={doLogout}><span className="ic"><Icon name="logout" size={17} /></span> Logout</div>
+        {footer}
+      </aside>
     </>
   );
 }

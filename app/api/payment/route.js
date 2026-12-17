@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server';
-import { db, throwIfError, KELAS_LIST, findSiswaId } from '@/lib/db';
+import { db, throwIfError, kelasValid, findSiswaId } from '@/lib/db';
 import { getSession, kelasDiizinkan } from '@/lib/auth';
 import { logAction } from '@/lib/log';
 import { DEMO_MODE } from '@/lib/demoData';
 import { hitungStatus } from '@/lib/target';
+import { METODE_TABUNGAN } from '@/lib/format';
+import { tarikTabungan, kembalikanTabungan } from '@/lib/tabungan';
+import { muatHargaAngkatan, hargaItem } from '@/lib/harga';
 
 export async function POST(req) {
   const session = await getSession();
@@ -20,7 +23,7 @@ export async function POST(req) {
 
   let angka = Number(nominal);
   if (!Number.isFinite(angka) || angka < 0) return NextResponse.json({ sukses: false, pesan: 'Nominal gak valid' });
-  if (!KELAS_LIST.includes(kelas)) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
+  if (!(await kelasValid(kelas))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
   if (!kelasDiizinkan(session, kelas)) return NextResponse.json({ sukses: false, pesan: 'Gak bisa akses kelas ini' });
 
   try {
@@ -32,6 +35,17 @@ export async function POST(req) {
     const itemName = item.nama;
 
     if (angka > 0 && angka < 1000) angka = angka * 1000;
+
+    // Metode "Tabungan Wajib": saldo tabungan siswa dikurangi dulu (otomatis), baru item dibayar.
+    // Duit tabungan udah keitung masuk pas disetor, jadi ini bukan uang masuk baru (lihat deltaUangMasuk).
+    let tarik = null;
+    if (metode === METODE_TABUNGAN) {
+      if (item.nama === 'TABUNGAN WAJIB') return NextResponse.json({ sukses: false, pesan: 'Setoran Tabungan Wajib gak bisa dibayar pakai Tabungan Wajib' });
+      if (mode === 'set') return NextResponse.json({ sukses: false, pesan: 'Koreksi nilai gak bisa pakai metode Tabungan Wajib' });
+      if (!(angka > 0)) return NextResponse.json({ sukses: false, pesan: 'Nominal harus lebih dari 0' });
+      tarik = await tarikTabungan(siswaId, angka, new Date().toISOString());
+      if (tarik.pesan) return NextResponse.json({ sukses: false, pesan: tarik.pesan });
+    }
     const isSet = mode === 'set';
     const now = new Date().toISOString();
     let totalBaru, oldValue;
@@ -48,25 +62,35 @@ export async function POST(req) {
     } else {
       // "tambah" = nambah ke nilai yang ada. Pake RPC atomic (nominal = nominal + delta di 1 statement SQL)
       // biar gak ada celah baca-hitung-tulis kalau 2 request nyerempet bareng (lost update).
-      totalBaru = throwIfError(await db().rpc('increment_pembayaran', {
-        p_siswa_id: siswaId, p_item_id: kolom, p_delta: angka, p_keterangan: keterangan || null, p_terakhir_diisi: now,
-      }));
+      try {
+        totalBaru = throwIfError(await db().rpc('increment_pembayaran', {
+          p_siswa_id: siswaId, p_item_id: kolom, p_delta: angka, p_keterangan: keterangan || null, p_terakhir_diisi: now,
+        }));
+      } catch (e) {
+        if (tarik) await kembalikanTabungan(siswaId, tarik.itemId, angka, now).catch(err => console.error('Gagal balikin saldo tabungan:', err));
+        throw e;
+      }
       oldValue = totalBaru - angka; // valid buat delta request ini sendiri, gak kepengaruh concurrent write lain
     }
 
-    const status = hitungStatus(totalBaru, item.target);
+    // Status lunas/nyicil pakai harga angkatan siswa ini (SPP: target-nya per bulan, gak dipakai di sini)
+    const angkatan = throwIfError(await db().from('siswa').select('angkatan').eq('id', siswaId).maybeSingle())?.angkatan;
+    const targetItem = item.nama === 'SPP' ? item.target : hargaItem({ id: kolom, target: item.target }, angkatan, await muatHargaAngkatan());
+    const status = hitungStatus(totalBaru, targetItem);
     // Hindari label dobel kayak "BUKU (BUKU 2)" — kalau keterangan udah mulai sama nama item, tampilin keterangannya aja
     const itemLabel = keterangan
       ? (keterangan.toUpperCase().startsWith(itemName.toUpperCase()) ? keterangan : `${itemName} (${keterangan})`)
       : itemName;
 
     await logAction(session.username, isSet ? 'edit-langsung' : 'submit-pembayaran', kelas, siswa, itemLabel, oldValue, totalBaru, metode);
+    if (tarik) await logAction(session.username, 'tarik-tabungan', kelas, siswa, 'TABUNGAN WAJIB', tarik.saldoLama, tarik.saldoBaru, `Bayar ${itemLabel}`);
     return NextResponse.json({
       sukses: true,
       pesan: isSet
         ? `${itemLabel}: nilai dikoreksi jadi Rp ${totalBaru.toLocaleString('id-ID')} (${status === 'lunas' ? 'lunas' : status === 'cicil' ? 'masih nyicil' : 'belum bayar'})`
         : `${itemLabel}: setor Rp ${angka.toLocaleString('id-ID')} (total Rp ${totalBaru.toLocaleString('id-ID')}, ${status === 'lunas' ? 'lunas' : status === 'cicil' ? 'masih nyicil' : 'belum bayar'})`,
       status, total: totalBaru, item: itemLabel,
+      ...(tarik && { saldoTabungan: tarik.saldoBaru, tabunganKolom: tarik.itemId }),
     });
   } catch (e) {
     console.error('POST /api/payment gagal:', e);
@@ -81,7 +105,7 @@ export async function DELETE(req) {
 
   const { kelas, siswa, kolom } = await req.json();
   if (DEMO_MODE) return NextResponse.json({ sukses: true, pesan: `Data pembayaran ${siswa} berhasil dihapus (demo, gak tersimpan)` });
-  if (!KELAS_LIST.includes(kelas)) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
+  if (!(await kelasValid(kelas))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
 
   try {
     const siswaId = await findSiswaId(kelas, siswa);

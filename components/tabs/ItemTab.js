@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from '@/lib/icons';
 import { rp, formatRibuan, ITEM_ICONS, ITEM_KATEGORI } from '@/lib/format';
+import { HargaAngkatanPanel } from '@/components/HargaAngkatanPanel';
 
 function ItemRow({ i, idxFlat, itemList, editItemNama, setEditItemNama, editItemTargetVal, setEditItemTargetVal, simpanTargetItem, ubahItemMeta, pindahUrutanItem, loadingUrutan, loadingItem, hapusItem }) {
   return (
@@ -212,6 +213,8 @@ export function ItemTab({ p }) {
         </button>
         {statusItem && <div className={`status ${statusItem.sukses ? 'sukses' : 'gagal'}`}>{statusItem.pesan}</div>}
       </div>
+
+      <HargaAngkatanPanel askConfirm={p.askConfirm} tutupConfirm={() => p.setConfirmDialog(null)} popupSukses={p.popupSukses} />
 
       <SppTargetPanel kelasList={kelasList} />
 

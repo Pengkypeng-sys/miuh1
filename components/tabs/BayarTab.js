@@ -4,7 +4,7 @@ import { Icon } from '@/lib/icons';
 import { hitungStatus } from '@/lib/target';
 import {
   rp, rpSigned, rpSingkat, formatRibuan, targetSebenarnya,
-  BULAN_LIST, BUKU_KELAS_MAP, PPDB_HARGA_ACUAN, BUKU_HARGA_ACUAN,
+  BULAN_LIST, BUKU_KELAS_MAP, PPDB_HARGA_ACUAN, BUKU_HARGA_ACUAN, METODE_TABUNGAN,
 } from '@/lib/format';
 
 export function BayarTab({ p }) {
@@ -14,7 +14,7 @@ export function BayarTab({ p }) {
     bukuOn, setBukuOn, bukuKelasPilih, setBukuKelasPilih, bukuNominal, setBukuNominal,
     sppOn, setSppOn, sppBulan, setSppBulan, sppNominal, setSppNominal, tabunganOn, setTabunganOn, tabunganNominal, setTabunganNominal,
     sppBulananStatus,
-    itemList, checkedItems, toggleCheckedItem, nominalPerItem, setNominalPerItem, modePerItem, setModePerItem,
+    itemListBayar: itemList, checkedItems, toggleCheckedItem, nominalPerItem, setNominalPerItem, modePerItem, setModePerItem,
     role, metodeBayar, setMetodeBayar, loadingBtn, submitData, statusBayar, kwitansi, setKwitansi, nama,
     showKwitansiPopup, setShowKwitansiPopup,
     itemValues, loadingRingkasan, kolom, setKolom,
@@ -149,7 +149,7 @@ export function BayarTab({ p }) {
                     {itemsShown.map(it => {
                       const val = Number(s.values[it.kolom]) || 0;
                       const ket = s.keterangan?.[it.kolom];
-                      const target = targetSebenarnya(it.nama, ket, it.target);
+                      const target = targetSebenarnya(it.nama, ket, s.targets?.[it.kolom] ?? it.target);
                       const status = hitungStatus(val, target);
                       const sisa = target ? target - val : null;
                       const ketSuffix = ket ? ` (${ket})` : '';
@@ -396,7 +396,18 @@ export function BayarTab({ p }) {
           <option value="Cash">💵 Cash</option>
           <option value="Transfer">🏦 Transfer</option>
           <option value="QRIS">📱 QRIS</option>
+          <option value={METODE_TABUNGAN}>🐷 Tabungan Wajib (potong saldo)</option>
         </select>
+        {siswa && (() => {
+          const itemT = itemList.find(i => i.nama === 'TABUNGAN WAJIB');
+          const saldo = Number(itemValues[itemT?.kolom]) || 0;
+          return (
+            <div className="hint-text" style={{ marginTop: 6 }}>
+              Saldo Tabungan Wajib {siswa}: <b>{rp(saldo)}</b>
+              {metodeBayar === METODE_TABUNGAN && ' — total pembayaran otomatis dipotong dari saldo ini.'}
+            </div>
+          );
+        })()}
 
         <button disabled={loadingBtn} onClick={submitData} className="btn-icon">
           {loadingBtn ? <span className="spinner" /> : <Icon name="save" size={16} />} Simpan {checkedItems.size > 0 ? `(${checkedItems.size} item)` : ''}

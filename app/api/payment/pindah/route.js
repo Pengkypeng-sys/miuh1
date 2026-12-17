@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db, throwIfError, KELAS_LIST, findSiswaId } from '@/lib/db';
+import { db, throwIfError, kelasValid, findSiswaId } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { logAction } from '@/lib/log';
 import { DEMO_MODE } from '@/lib/demoData';
@@ -16,7 +16,7 @@ export async function POST(req) {
   }
 
   if (DEMO_MODE) return NextResponse.json({ sukses: true, pesan: 'Pembayaran dipindahkan (demo, gak tersimpan)' });
-  if (!KELAS_LIST.includes(kelas)) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
+  if (!(await kelasValid(kelas))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
 
   try {
     const siswaId = await findSiswaId(kelas, siswa);

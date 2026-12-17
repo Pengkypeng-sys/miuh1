@@ -241,6 +241,7 @@ export function RekapTab({ p }) {
               {kelasList.map(k => <option key={k} value={k}>{k}</option>)}
             </select>
             <button className="secondary action-btn btn-icon no-print" onClick={loadRekap}><Icon name="refresh" size={14} /> Refresh</button>
+            <button className="secondary action-btn btn-icon no-print" onClick={() => { window.location.href = `/api/tunggakan-excel${rekapKelasFilter ? `?kelas=${encodeURIComponent(rekapKelasFilter)}` : ''}`; }}><Icon name="list" size={14} /> Download Tunggakan & Lunas</button>
           </div>
         </div>
         {rekap?.perKelas.map(k => (
@@ -404,7 +405,7 @@ export function RekapTab({ p }) {
                     {itemsShown.map(it => {
                       const val = Number(s.values[it.kolom]) || 0;
                       const ket = s.keterangan?.[it.kolom];
-                      const target = targetSebenarnya(it.nama, ket, it.target);
+                      const target = targetSebenarnya(it.nama, ket, s.targets?.[it.kolom] ?? it.target);
                       const status = hitungStatus(val, target);
                       const sisa = target ? target - val : null;
                       const ketSuffix = ket ? ` (${ket})` : '';
@@ -470,7 +471,7 @@ export function RekapTab({ p }) {
                       {itemsShown.map(it => {
                         const val = Number(s.values[it.kolom]) || 0;
                         const ket = s.keterangan?.[it.kolom];
-                        const target = targetSebenarnya(it.nama, ket, it.target);
+                        const target = targetSebenarnya(it.nama, ket, s.targets?.[it.kolom] ?? it.target);
                         const status = hitungStatus(val, target);
                         const sisa = target ? target - val : null;
                         return (

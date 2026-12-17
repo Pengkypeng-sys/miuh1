@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db, throwIfError, KELAS_LIST } from '@/lib/db';
+import { db, throwIfError, kelasValid } from '@/lib/db';
 import { getSession, kelasDiizinkan } from '@/lib/auth';
 import { tanggalJakarta } from '@/lib/log';
 import { DEMO_MODE } from '@/lib/demoData';
@@ -14,7 +14,7 @@ export async function GET(req) {
   const params = new URL(req.url).searchParams;
   const kelas = params.get('kelas'), siswa = params.get('siswa');
   if (DEMO_MODE) return NextResponse.json({ transaksi: [] });
-  if (!KELAS_LIST.includes(kelas) || !siswa || !kelasDiizinkan(session, kelas)) return NextResponse.json({ transaksi: [] });
+  if (!(await kelasValid(kelas)) || !siswa || !kelasDiizinkan(session, kelas)) return NextResponse.json({ transaksi: [] });
 
   try {
     const rows = throwIfError(
