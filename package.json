@@ -22,5 +22,13 @@
     "autoprefixer": "^10.5.4",
     "postcss": "^8.5.26",
     "tailwindcss": "^3.4.19"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "^0.12.5",
+      "archiver": "^7.0.1",
+      "uuid": "^11.1.1",
+      "tmp": "^0.2.5"
+    }
   }
 }
