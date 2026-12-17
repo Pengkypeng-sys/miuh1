@@ -15,7 +15,7 @@ export function StatCard({ icon, label, value, hint, tone = 'primary' }) {
       </div>
       <div className="min-w-0">
         <div className="text-xs font-semibold text-on-surface-variant">{label}</div>
-        <div className="truncate text-[22px] font-extrabold leading-tight tracking-tight text-on-surface" title={String(value)}>{value}</div>
+        <div className="break-words text-[22px] font-extrabold leading-tight tracking-tight text-on-surface">{value}</div>
         {hint && <div className="text-[11.5px] leading-snug text-on-surface-variant">{hint}</div>}
       </div>
     </div>

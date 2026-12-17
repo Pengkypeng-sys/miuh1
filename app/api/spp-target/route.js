@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, throwIfError, daftarKelas, kelasValid } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { DEMO_MODE } from '@/lib/demoData';
-import { SPP_TARGET_PER_KELAS } from '@/lib/format';
+import { SPP_TARGET_PER_KELAS, pesanNominal } from '@/lib/format';
 import { targetSppDari } from '@/lib/kelasNama';
 
 // Target SPP per kelas — beda tahun ajaran, bisa beda angka lagi, jadi harus bisa diedit admin
@@ -32,6 +32,8 @@ export async function PUT(req) {
   const { kelas, target } = await req.json();
   if (DEMO_MODE) return NextResponse.json({ sukses: true });
   if (!(await kelasValid(kelas))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
+  const salahTarget = pesanNominal(target || 0);
+  if (salahTarget) return NextResponse.json({ sukses: false, pesan: salahTarget });
 
   try {
     throwIfError(await db().from('spp_target').upsert({ kelas, target: Number(target) || 0 }, { onConflict: 'kelas' }));

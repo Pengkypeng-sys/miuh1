@@ -1,7 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from '@/lib/icons';
+import { apiFetch } from '@/lib/api';
 import { onlyDigits, BUKU_KELAS_MAP, TAB_META, METODE_TABUNGAN, rp, targetSebenarnya, nominalEfektif, daftarNamaSiswa } from '@/lib/format';
 import { angkatanUntuk } from '@/lib/kelasNama';
 import { LoadingScreen } from '@/components/LoadingScreen';
@@ -19,6 +20,8 @@ import { RekapTab } from '@/components/tabs/RekapTab';
 import { DashboardTab } from '@/components/dashboard/DashboardTab';
 import { AkunTab } from '@/components/tabs/AkunTab';
 
+// Balasan list dari API bisa berupa objek error ({sukses:false}) — jangan sampai masuk state yang di-.map()
+const daftar = (x) => (Array.isArray(x) ? x : []);
 const fadeSlide = {
   initial: { opacity: 0, y: 10 },
   animate: { opacity: 1, y: 0 },
@@ -145,12 +148,14 @@ export default function Home() {
   const [loadingKenaikan, setLoadingKenaikan] = useState(false);
   const [statusKenaikan, setStatusKenaikan] = useState(null);
 
+  const [bannerError, setBannerError] = useState(null); // pesan kegagalan memuat data (jaringan/server), bukan layar kosong
+
   function askConfirm(title, message, onConfirm, opts = {}) {
     setConfirmDialog({ title, message, onConfirm, ...opts });
   }
 
   useEffect(() => {
-    fetch('/api/session').then(r => r.json()).then(res => {
+    apiFetch('/api/session').then(r => r.json()).then(res => {
       if (res.expired) { setLisensiExpired(true); setLisensiPesan(res.pesan); setChecking(false); return; }
       if (res.sukses) {
         setNama(res.nama); setRole(res.role); setKelasGuru(res.kelas || null); setLoggedIn(true);
@@ -163,10 +168,20 @@ export default function Home() {
     });
   }, []);
 
+  // Sesi habis (401 dari API mana pun atau flag sessionExpired) -> logout sekali + pesan; kegagalan baca data -> banner.
+  useEffect(() => {
+    sesiHabisRef.current = false; // reset tiap status login berubah
+    const onApiError = (e) => setBannerError(e.detail?.pesan || 'Gagal memuat data');
+    window.addEventListener('sesi-habis', sesiHabis);
+    window.addEventListener('api-error', onApiError);
+    return () => { window.removeEventListener('sesi-habis', sesiHabis); window.removeEventListener('api-error', onApiError); };
+  }, [loggedIn]);
+
 
   useEffect(() => {
     if (!loggedIn) return;
-    fetch('/api/kelas').then(r => r.json()).then(list => {
+    apiFetch('/api/kelas').then(r => r.json()).then(res => {
+      const list = daftar(res);
       // Guru dikunci ke kelasnya sendiri — dropdown kelas cuma nampilin 1 pilihan
       const listAkhir = kelasGuru ? [kelasGuru] : list;
       setKelasList(listAkhir);
@@ -174,43 +189,47 @@ export default function Home() {
       setKelasSiswa(listAkhir[0] || '');
       setKelasDetailPilih(listAkhir[0] || '');
     });
-    loadRekap();
   }, [loggedIn]);
 
   useEffect(() => {
     if (!kelas) return;
-    fetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(list => { const l = Array.isArray(list) ? list : []; setSiswaList(l); setSiswa(''); });
-    fetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(list => { setItemList(list); setKolom(list[0]?.kolom || ''); });
+    apiFetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(list => { setSiswaList(daftar(list)); setSiswa(''); });
+    apiFetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(list => { setItemList(daftar(list)); setKolom(daftar(list)[0]?.kolom || ''); });
   }, [kelas]);
 
   function loadSiswaKelola() {
     setSiswaPilih([]); setKelasTujuan('');
     if (!kelasSiswa) return;
-    fetch(`/api/siswa?kelas=${encodeURIComponent(kelasSiswa)}`).then(r => r.json()).then(list => { setSiswaHapusList(list); setSiswaHapus(list[0] || ''); });
-    fetch(`/api/siswa?kelas=${encodeURIComponent(kelasSiswa)}&detail=1`).then(r => r.json()).then(list => setSiswaDetailList(Array.isArray(list) ? list : []));
+    apiFetch(`/api/siswa?kelas=${encodeURIComponent(kelasSiswa)}`).then(r => r.json()).then(list => { setSiswaHapusList(daftar(list)); setSiswaHapus(daftar(list)[0] || ''); });
+    apiFetch(`/api/siswa?kelas=${encodeURIComponent(kelasSiswa)}&detail=1`).then(r => r.json()).then(list => setSiswaDetailList(Array.isArray(list) ? list : []));
   }
   useEffect(loadSiswaKelola, [kelasSiswa]);
 
   async function toggleYatim(nama, yatim) {
-    setSiswaDetailList(prev => prev.map(s => s.nama === nama ? { ...s, yatim } : s)); // optimistic
-    await fetch('/api/siswa', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, nama, yatim }) }).catch(() => {});
+    setSiswaDetailList(prev => prev.map(s => s.nama === nama ? { ...s, yatim } : s)); // optimistic, dibalikin kalau gagal
+    const res = await apiFetch('/api/siswa', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, nama, yatim }) }).then(r => r.json());
+    if (res.sukses === false) {
+      setSiswaDetailList(prev => prev.map(s => s.nama === nama ? { ...s, yatim: !yatim } : s));
+      setBannerError(res.pesan || 'Gagal menyimpan status yatim');
+    }
   }
 
   useEffect(() => {
-    if (!kelas || !siswa) { setItemValues({}); setHargaSiswa({}); return; }
+    // Hanya nama yang benar-benar ada di daftar kelas yang dimuat (bukan teks setengah jadi) — gak ada fetch per ketikan
+    if (!kelas || !siswa || !siswaList.includes(siswa)) { setItemValues({}); setHargaSiswa({}); return; }
     loadItemValues();
     loadHargaSiswa();
     loadSppBulanan();
-  }, [kelas, siswa]);
+  }, [kelas, siswa, siswaList]);
 
   async function loadHargaSiswa() {
-    const res = await fetch(`/api/harga-siswa?kelas=${encodeURIComponent(kelas)}&siswa=${encodeURIComponent(siswa)}`).then(r => r.json()).catch(() => ({}));
+    const res = await apiFetch(`/api/harga-siswa?kelas=${encodeURIComponent(kelas)}&siswa=${encodeURIComponent(siswa)}`).then(r => r.json()).catch(() => ({}));
     setHargaSiswa(res && res.sukses === false ? {} : res);
   }
 
   async function loadSppBulanan() {
     if (!kelas || !siswa) { setSppBulananStatus({ perBulan: {}, target: 0 }); return; }
-    const res = await fetch(`/api/spp-bulanan?kelas=${encodeURIComponent(kelas)}&siswa=${encodeURIComponent(siswa)}`).then(r => r.json());
+    const res = await apiFetch(`/api/spp-bulanan?kelas=${encodeURIComponent(kelas)}&siswa=${encodeURIComponent(siswa)}`).then(r => r.json());
     setSppBulananStatus(res.perBulan ? res : { perBulan: {}, target: 0 });
   }
 
@@ -219,13 +238,20 @@ export default function Home() {
   // 1 panggilan API buat ambil semua nilai item siswa sekaligus (bukan 1 per item) — hindari rate limit Sheets API
   async function loadItemValues() {
     setLoadingRingkasan(true);
-    const row = await fetch(`/api/payment/row?kelas=${encodeURIComponent(kelas)}&siswa=${encodeURIComponent(siswa)}`).then(r => r.json());
-    setItemValues(row);
+    const row = await apiFetch(`/api/payment/row?kelas=${encodeURIComponent(kelas)}&siswa=${encodeURIComponent(siswa)}`).then(r => r.json());
+    setItemValues(row.sukses === false ? {} : row);
     setLoadingRingkasan(false);
   }
 
+  const sesiHabisRef = useRef(false);
+  function sesiHabis() {
+    if (sesiHabisRef.current) return;
+    sesiHabisRef.current = true;
+    alert('Session habis, silakan login ulang');
+    doLogout();
+  }
   function cekSessionExpired(res) {
-    if (res && res.sessionExpired) { alert('Session habis, silakan login ulang'); doLogout(); return true; }
+    if (res && res.sessionExpired) { sesiHabis(); return true; }
     return false;
   }
 
@@ -233,7 +259,7 @@ export default function Home() {
     if (!username.trim() || !password.trim()) { alert('Isi username dan password'); return; }
     let res;
     try {
-      const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
+      const r = await apiFetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
       res = await r.json();
     } catch {
       setLoginMsg('Koneksi ke server gagal, coba lagi');
@@ -252,7 +278,10 @@ export default function Home() {
   }
 
   async function doLogout() {
-    await fetch('/api/logout', { method: 'POST' });
+    await apiFetch('/api/logout', { method: 'POST' });
+    // Bersihkan data user sebelumnya biar gak nyangkut kalau login pakai akun lain
+    setRekap(null); setKas(null); setLogData(null); setKelasDetail(null);
+    setItemValues({}); setHargaSiswa({}); setSiswa(''); setKwitansi(null); setStatusBayar(null); setBannerError(null); setLoadingBtn(false);
     setLoggedIn(false); setUsername(''); setPassword('');
   }
 
@@ -261,11 +290,14 @@ export default function Home() {
     if (rekapKelasFilter) params.set('kelas', rekapKelasFilter);
     if (tanggalBayarFilter) params.set('tanggalBayar', tanggalBayarFilter);
     const qs = params.toString();
-    const data = await fetch(`/api/rekap${qs ? `?${qs}` : ''}`).then(r => r.json());
-    setRekap(data);
+    const data = await apiFetch(`/api/rekap${qs ? `?${qs}` : ''}`).then(r => r.json());
+    if (data.sukses !== false) setRekap(data); // gagal -> data lama dipertahankan, banner muncul dari apiFetch
   }
 
   useEffect(() => { if (tab === 'rekap') loadRekap(); }, [rekapKelasFilter, tanggalBayarFilter]);
+  // Rekap (316KB) baru dimuat saat tab yang memakainya dibuka, bukan tiap login
+  useEffect(() => { if ((tab === 'rekap' || tab === 'kenaikan') && !rekap) loadRekap(); }, [tab]);
+  useEffect(() => { setBannerError(null); }, [tab]);
 
   useEffect(() => {
     // Wali kelas (guru) gak punya tab Rekap — dia liat tabel siswa x item ini langsung di tab Pembayaran,
@@ -277,8 +309,8 @@ export default function Home() {
 
   async function loadKelasDetail(kelasTarget) {
     setLoadingDetail(true);
-    const data = await fetch(`/api/kelas-detail?kelas=${encodeURIComponent(kelasTarget)}&bulan=${bulanDetailPilih}&tahun=${tahunDetailPilih}`).then(r => r.json());
-    setKelasDetail(data);
+    const data = await apiFetch(`/api/kelas-detail?kelas=${encodeURIComponent(kelasTarget)}&bulan=${bulanDetailPilih}&tahun=${tahunDetailPilih}`).then(r => r.json());
+    if (Array.isArray(data.items)) setKelasDetail(data); // balasan error tidak boleh masuk state (dulu bikin halaman crash)
     setLoadingDetail(false);
   }
 
@@ -290,7 +322,7 @@ export default function Home() {
   async function loadKas() {
     setLoadingKas(true);
     const q = tanggalKas ? `?tanggal=${encodeURIComponent(tanggalKas)}` : '';
-    const data = await fetch(`/api/kas${q}`).then(r => r.json());
+    const data = await apiFetch(`/api/kas${q}`).then(r => r.json());
     if (cekSessionExpired(data)) { setLoadingKas(false); return; }
     setKas(data.sukses === false ? { error: data.pesan || 'Gagal ambil data kas' } : data);
     setLoadingKas(false);
@@ -304,8 +336,8 @@ export default function Home() {
   async function loadLog() {
     setLoadingLog(true);
     const q = tanggalLog ? `?tanggal=${encodeURIComponent(tanggalLog)}` : '';
-    const data = await fetch(`/api/log${q}`).then(r => r.json());
-    setLogData(data);
+    const data = await apiFetch(`/api/log${q}`).then(r => r.json());
+    if (data.sukses !== false) setLogData(data);
     setLoadingLog(false);
   }
 
@@ -322,7 +354,7 @@ export default function Home() {
   async function kirimPengeluaran() {
     if (loadingPengeluaran) return;
     setLoadingPengeluaran(true);
-    const res = await fetch('/api/kas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keterangan: ketPengeluaran, nominal: onlyDigits(nominalPengeluaran), kategori: kategoriPengeluaran }) }).then(r => r.json());
+    const res = await apiFetch('/api/kas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keterangan: ketPengeluaran, nominal: onlyDigits(nominalPengeluaran), kategori: kategoriPengeluaran }) }).then(r => r.json());
     setLoadingPengeluaran(false);
     if (cekSessionExpired(res)) return;
     setStatusKas(res);
@@ -334,6 +366,7 @@ export default function Home() {
   }
 
   async function submitData() {
+    if (!siswaList.includes(siswa)) { alert('Pilih nama siswa dari daftar kelas ini dulu'); return; }
     const daftarBayar = Array.from(checkedItems)
       .filter(k => onlyDigits(nominalPerItem[k] || ''))
       .map(k => ({ kolom: k, nominal: onlyDigits(nominalPerItem[k]), mode: modePerItem[k] || 'tambah' }));
@@ -404,8 +437,8 @@ export default function Home() {
     if (tabunganOn && onlyDigits(tabunganNominal)) {
       let itemTabungan = itemList.find(i => i.nama === 'TABUNGAN WAJIB');
       if (!itemTabungan) {
-        await fetch('/api/item', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: 'TABUNGAN WAJIB', target: 0, icon: 'wallet', kategori: 'Lainnya' }) }).then(r => r.json());
-        const listBaru = await fetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json());
+        await apiFetch('/api/item', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: 'TABUNGAN WAJIB', target: 0, icon: 'wallet', kategori: 'Lainnya' }) }).then(r => r.json());
+        const listBaru = await apiFetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json());
         setItemList(listBaru);
         itemTabungan = listBaru.find(i => i.nama === 'TABUNGAN WAJIB');
       }
@@ -414,7 +447,7 @@ export default function Home() {
 
     const hasil = [];
     for (const { kolom: k, nominal, mode, keterangan } of daftarBayar) {
-      const res = await fetch('/api/payment', {
+      const res = await apiFetch('/api/payment', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ kelas, siswa, kolom: k, nominal, metode: metodeBayar, mode, keterangan }),
       }).then(r => r.json());
@@ -426,7 +459,7 @@ export default function Home() {
     // Catet ke tabel spp_bulanan juga (dual-write) — buat nge-lock bulan yang udah lunas di checkbox
     const sppItemBerhasil = hasil.find((h, i) => daftarBayar[i]?.kolom === itemList.find(it => it.nama === 'SPP')?.kolom && h.sukses);
     if (sppOn && sppBulan.length > 0 && onlyDigits(sppNominal) && sppItemBerhasil) {
-      await fetch('/api/spp-bulanan', {
+      await apiFetch('/api/spp-bulanan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ kelas, siswa, bulanList: sppBulan, nominal: onlyDigits(sppNominal) }),
       }).then(r => r.json()).catch(() => {});
@@ -470,7 +503,7 @@ export default function Home() {
     askConfirm('Hapus Data Pembayaran', `Hapus data pembayaran "${itemList.find(i => String(i.kolom) === String(kolom))?.nama}" milik ${siswa}?`, async () => {
       setConfirmDialog(null);
       setLoadingBtn(true);
-      const res = await fetch('/api/payment', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas, siswa, kolom }) }).then(r => r.json());
+      const res = await apiFetch('/api/payment', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas, siswa, kolom }) }).then(r => r.json());
       setLoadingBtn(false);
       if (cekSessionExpired(res)) return;
       setStatusBayar(res);
@@ -481,7 +514,7 @@ export default function Home() {
   async function pindahPembayaran() {
     if (!pindahKeKolom) { alert('Pilih item tujuan dulu'); return; }
     setLoadingPindah(true);
-    const res = await fetch('/api/payment/pindah', {
+    const res = await apiFetch('/api/payment/pindah', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kelas, siswa, dariKolom: kolom, keKolom: pindahKeKolom, nominal: onlyDigits(pindahNominal) }),
     }).then(r => r.json());
@@ -516,7 +549,7 @@ export default function Home() {
   async function kirimSiswa() {
     if (loadingSiswa) return;
     setLoadingSiswa(true);
-    const res = await fetch('/api/siswa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, nama: namaBaru }) }).then(r => r.json());
+    const res = await apiFetch('/api/siswa', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, nama: namaBaru }) }).then(r => r.json());
     setLoadingSiswa(false);
     if (cekSessionExpired(res)) return;
     setStatusSiswa(res);
@@ -524,7 +557,7 @@ export default function Home() {
     if (res.sukses) {
       setNamaBaru('');
       loadSiswaKelola();
-      if (kelasSiswa === kelas) fetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(setSiswaList);
+      if (kelasSiswa === kelas) apiFetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(l => setSiswaList(daftar(l)));
     }
   }
 
@@ -534,25 +567,25 @@ export default function Home() {
       if (loadingSiswa) return;
       setConfirmDialog(null);
       setLoadingSiswa(true);
-      const res = await fetch('/api/siswa', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, nama: siswaHapus }) }).then(r => r.json());
+      const res = await apiFetch('/api/siswa', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, nama: siswaHapus }) }).then(r => r.json());
       setLoadingSiswa(false);
       if (cekSessionExpired(res)) return;
       setStatusSiswa(res);
       loadSiswaKelola();
-      if (kelasSiswa === kelas) fetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(setSiswaList);
+      if (kelasSiswa === kelas) apiFetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(l => setSiswaList(daftar(l)));
     });
   }
 
   // Admin doang yang bisa nambah/hapus kelas, jadi daftar kelas gak perlu dikunci ke kelas guru.
   function refreshKelasList() {
-    return fetch('/api/kelas').then(r => r.json()).then(list => { if (Array.isArray(list)) setKelasList(list); return list; });
+    return apiFetch('/api/kelas').then(r => r.json()).then(list => { if (Array.isArray(list)) setKelasList(list); return list; });
   }
 
   async function tambahKelas() {
     if (loadingSiswa) return;
     if (!namaKelasBaru.trim()) { alert('Isi nama kelas dulu'); return; }
     setLoadingSiswa(true);
-    const res = await fetch('/api/kelas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: namaKelasBaru }) }).then(r => r.json());
+    const res = await apiFetch('/api/kelas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: namaKelasBaru }) }).then(r => r.json());
     setLoadingSiswa(false);
     if (cekSessionExpired(res)) return;
     setStatusSiswa(res);
@@ -565,7 +598,7 @@ export default function Home() {
     if (loadingSiswa) return;
     if (!rombelBaru.trim()) { alert('Isi kode rombel dulu, misal A,B,C'); return; }
     setLoadingSiswa(true);
-    const res = await fetch('/api/kelas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rombel: rombelBaru }) }).then(r => r.json());
+    const res = await apiFetch('/api/kelas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rombel: rombelBaru }) }).then(r => r.json());
     setLoadingSiswa(false);
     if (cekSessionExpired(res)) return;
     setStatusSiswa(res);
@@ -578,7 +611,7 @@ export default function Home() {
       if (loadingSiswa) return;
       setConfirmDialog(null);
       setLoadingSiswa(true);
-      const res = await fetch('/api/kelas', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: kelasSiswa }) }).then(r => r.json());
+      const res = await apiFetch('/api/kelas', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: kelasSiswa }) }).then(r => r.json());
       setLoadingSiswa(false);
       if (cekSessionExpired(res)) return;
       setStatusSiswa(res);
@@ -597,13 +630,13 @@ export default function Home() {
       if (loadingSiswa) return;
       setConfirmDialog(null);
       setLoadingSiswa(true);
-      const res = await fetch('/api/siswa', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, namaList: siswaPilih, kelasTujuan }) }).then(r => r.json());
+      const res = await apiFetch('/api/siswa', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kelas: kelasSiswa, namaList: siswaPilih, kelasTujuan }) }).then(r => r.json());
       setLoadingSiswa(false);
       if (cekSessionExpired(res)) return;
       setStatusSiswa(res);
       popupSukses('Siswa Dipindahkan', res);
       loadSiswaKelola();
-      if (kelasSiswa === kelas || kelasTujuan === kelas) fetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(setSiswaList);
+      if (kelasSiswa === kelas || kelasTujuan === kelas) apiFetch(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(l => setSiswaList(daftar(l)));
       loadRekap();
     }, { tone: 'primary', confirmLabel: 'Ya, Pindahkan', cancelLabel: 'Batal' });
   }
@@ -611,7 +644,7 @@ export default function Home() {
   async function tambahItem() {
     if (!namaItemBaru.trim() || !targetItemBaru) { alert('Isi nama item dan target harga dulu'); return; }
     setLoadingItem(true);
-    const res = await fetch('/api/item', {
+    const res = await apiFetch('/api/item', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ nama: namaItemBaru, target: onlyDigits(targetItemBaru), kelas: kelasItemBaru, icon: iconItemBaru, kategori: kategoriItemBaru }),
     }).then(r => r.json());
@@ -621,27 +654,27 @@ export default function Home() {
     popupSukses('Jenis Pembayaran Ditambahkan', res);
     if (res.sukses) {
       setNamaItemBaru(''); setTargetItemBaru(''); setKelasItemBaru([]); setIconItemBaru('receipt'); setKategoriItemBaru('Wajib');
-      fetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(list => { setItemList(list); setKolom(list[0]?.kolom || ''); });
+      apiFetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(list => { setItemList(daftar(list)); setKolom(daftar(list)[0]?.kolom || ''); });
     }
   }
 
   async function simpanTargetItem(namaItem) {
     if (!editItemTargetVal) { alert('Isi target harga dulu'); return; }
     setLoadingItem(true);
-    const res = await fetch('/api/item', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: namaItem, target: onlyDigits(editItemTargetVal) }) }).then(r => r.json());
+    const res = await apiFetch('/api/item', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: namaItem, target: onlyDigits(editItemTargetVal) }) }).then(r => r.json());
     setLoadingItem(false);
     if (cekSessionExpired(res)) return;
     setStatusItem(res);
     if (res.sukses) {
       setEditItemNama(null);
-      fetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(setItemList);
+      apiFetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(l => setItemList(daftar(l)));
     }
   }
 
   async function ubahItemMeta(namaItem, patch) {
-    const res = await fetch('/api/item', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: namaItem, ...patch }) }).then(r => r.json());
+    const res = await apiFetch('/api/item', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: namaItem, ...patch }) }).then(r => r.json());
     if (cekSessionExpired(res)) return;
-    if (res.sukses) fetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(setItemList);
+    if (res.sukses) apiFetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(l => setItemList(daftar(l)));
     else setStatusItem(res);
   }
 
@@ -653,22 +686,22 @@ export default function Home() {
     [urutanBaru[idx], urutanBaru[idxTujuan]] = [urutanBaru[idxTujuan], urutanBaru[idx]];
     setItemList(urutanBaru); // optimistic, langsung keliatan gesernya
     setLoadingUrutan(true);
-    const res = await fetch('/api/item', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urutan: urutanBaru.map(i => i.nama) }) }).then(r => r.json());
+    const res = await apiFetch('/api/item', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urutan: urutanBaru.map(i => i.nama) }) }).then(r => r.json());
     setLoadingUrutan(false);
     if (cekSessionExpired(res)) return;
-    if (!res.sukses) { setStatusItem(res); fetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(setItemList); }
+    if (!res.sukses) { setStatusItem(res); apiFetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(l => setItemList(daftar(l))); }
   }
 
   function hapusItem(namaItem) {
     askConfirm('Hapus Jenis Pembayaran', `Yakin hapus jenis pembayaran "${namaItem}"? Semua data pembayaran item ini di SEMUA kelas ikut terhapus permanen.`, async () => {
       setConfirmDialog(null);
       setLoadingItem(true);
-      const res = await fetch('/api/item', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: namaItem }) }).then(r => r.json());
+      const res = await apiFetch('/api/item', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nama: namaItem }) }).then(r => r.json());
       setLoadingItem(false);
       if (cekSessionExpired(res)) return;
       setStatusItem(res);
       if (res.sukses) {
-        fetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(list => { setItemList(list); setKolom(list[0]?.kolom || ''); });
+        apiFetch(`/api/item?kelas=${encodeURIComponent(kelas)}`).then(r => r.json()).then(list => { setItemList(daftar(list)); setKolom(daftar(list)[0]?.kolom || ''); });
       }
     });
   }
@@ -680,7 +713,7 @@ export default function Home() {
       async () => {
         setConfirmDialog(null);
         setLoadingKenaikan(true);
-        const res = await fetch('/api/kenaikan-kelas', { method: 'POST' }).then(r => r.json());
+        const res = await apiFetch('/api/kenaikan-kelas', { method: 'POST' }).then(r => r.json());
         setLoadingKenaikan(false);
         if (cekSessionExpired(res)) return;
         setStatusKenaikan(res);
@@ -714,7 +747,7 @@ export default function Home() {
   // Satu bungkusan prop buat semua tab — daripada nulis puluhan prop manual per komponen.
   const p = {
     nama, role, loginInfo, popupSukses, askConfirm, setConfirmDialog,
-    kelas, setKelas, kelasList, siswa, setSiswa, siswaList,
+    kelas, setKelas, kelasList, siswa, setSiswa, siswaList, siswaValid: siswaList.includes(siswa),
     ppdbOn, setPpdbOn, ppdbGel, setPpdbGel, ppdbGender, setPpdbGender, ppdbNominal, setPpdbNominal,
     bukuOn, setBukuOn, bukuKelasPilih, setBukuKelasPilih, bukuNominal, setBukuNominal,
     sppOn, setSppOn, sppBulan, setSppBulan, sppNominal, setSppNominal, tabunganOn, setTabunganOn, tabunganNominal, setTabunganNominal,
@@ -765,6 +798,14 @@ export default function Home() {
           tab={tab} meta={meta} nama={nama} role={role} doLogout={doLogout}
           onMenu={() => setMobileMenuOpen(true)} cari={cariDashboard} setCari={setCariDashboard}
         />
+
+        {bannerError && (
+          <div className="no-print flex flex-wrap items-center gap-3 border-b border-rose-200 bg-rose-50 px-6 py-2.5 text-[13px] text-rose-800" role="alert">
+            <span className="min-w-0 flex-1">⚠️ {bannerError}</span>
+            <button type="button" className="secondary" style={{ width: 'auto', padding: '4px 12px', margin: 0 }} onClick={() => window.location.reload()}>Muat ulang halaman</button>
+            <button type="button" className="secondary" style={{ width: 'auto', padding: '4px 12px', margin: 0 }} onClick={() => setBannerError(null)}>Tutup</button>
+          </div>
+        )}
 
         {lisensiPeringatan && (
           <div className="license-warning no-print">

@@ -1,6 +1,7 @@
 'use client';
 import { useState, useRef } from 'react';
 import { Icon } from '@/lib/icons';
+import { apiFetch } from '@/lib/api';
 import { hitungStatus } from '@/lib/target';
 import {
   rp, rpSigned, rpSingkat, formatRibuan, targetSebenarnya,
@@ -9,7 +10,7 @@ import {
 
 export function BayarTab({ p }) {
   const {
-    kelas, setKelas, kelasList, siswa, setSiswa, siswaList,
+    kelas, setKelas, kelasList, siswa: siswaKetik, setSiswa, siswaList, siswaValid,
     ppdbOn, setPpdbOn, ppdbGel, setPpdbGel, ppdbGender, setPpdbGender, ppdbNominal, setPpdbNominal,
     bukuOn, setBukuOn, bukuKelasPilih, setBukuKelasPilih, bukuNominal, setBukuNominal,
     sppOn, setSppOn, sppBulan, setSppBulan, sppNominal, setSppNominal, tabunganOn, setTabunganOn, tabunganNominal, setTabunganNominal,
@@ -21,6 +22,9 @@ export function BayarTab({ p }) {
     showPindah, setShowPindah, pindahKeKolom, setPindahKeKolom, pindahNominal, setPindahNominal, loadingPindah, pindahPembayaran, hapusData,
     kelasDetail, loadingDetail, bulanDetailPilih, setBulanDetailPilih, tahunDetailPilih, setTahunDetailPilih,
   } = p;
+  // `siswaKetik` = isi kolom (bisa setengah jadi); `siswa` = nama yang benar-benar ada di daftar kelas — dipakai semua
+  // ringkasan, tombol hapus, riwayat, dan saldo. Nama sembarang tidak lagi memunculkan siswa palsu.
+  const siswa = siswaValid ? siswaKetik : '';
   const [tampilkanLunas, setTampilkanLunas] = useState(true);
   const [bukaKunci, setBukaKunci] = useState(new Set()); // kolom yang dibuka manual sama admin buat koreksi
   const [cariSiswaGuru, setCariSiswaGuru] = useState('');
@@ -35,7 +39,7 @@ export function BayarTab({ p }) {
     if (!siswa) return;
     setLoadingRiwayat(true);
     setRiwayatDipilih([]);
-    const res = await fetch(`/api/riwayat-transaksi?kelas=${encodeURIComponent(kelas)}&siswa=${encodeURIComponent(siswa)}`).then(r => r.json());
+    const res = await apiFetch(`/api/riwayat-transaksi?kelas=${encodeURIComponent(kelas)}&siswa=${encodeURIComponent(siswa)}`).then(r => r.json());
     setRiwayatList(res.transaksi || []);
     setLoadingRiwayat(false);
   }
@@ -189,10 +193,11 @@ export function BayarTab({ p }) {
           {kelasList.map(k => <option key={k} value={k}>{k}</option>)}
         </select>
 
-        <label>Nama Siswa</label>
+        <label htmlFor="bayar-nama-siswa">Nama Siswa</label>
         <input
+          id="bayar-nama-siswa"
           list="daftar-siswa-bayar"
-          value={siswa}
+          value={siswaKetik}
           onChange={e => setSiswa(e.target.value)}
           onFocus={e => e.target.select()}
           placeholder={siswaList.length === 0 ? 'Belum ada siswa di kelas ini' : 'ketik atau pilih nama siswa...'}
@@ -200,6 +205,11 @@ export function BayarTab({ p }) {
         <datalist id="daftar-siswa-bayar">
           {siswaList.map(s => <option key={s} value={s} />)}
         </datalist>
+        {siswaKetik && !siswaValid && (
+          <div className="hint-text" style={{ color: 'rgb(var(--c-error))' }}>
+            Nama belum cocok dengan daftar siswa {kelas}. Pilih dari daftar yang muncul saat mengetik.
+          </div>
+        )}
 
         <hr className="field-divider" />
 

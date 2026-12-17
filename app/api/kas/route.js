@@ -3,6 +3,7 @@ import { db, throwIfError, fetchAllLogAktivitas, fetchAllRows } from '@/lib/db';
 import { getSession } from '@/lib/auth';
 import { tanggalJakarta, deltaUangMasuk } from '@/lib/log';
 import { DEMO_MODE } from '@/lib/demoData';
+import { pesanNominal } from '@/lib/format';
 
 const DEMO_KAS = {
   tanggal: '13/07/2026',
@@ -210,6 +211,9 @@ export async function POST(req) {
 
   const { keterangan, nominal, kategori } = await req.json();
   if (!keterangan || !nominal) return NextResponse.json({ sukses: false, pesan: 'Isi keterangan dan nominal' });
+  if (String(keterangan).length > 200) return NextResponse.json({ sukses: false, pesan: 'Keterangan maksimal 200 karakter' });
+  const salahNominal = pesanNominal(nominal, { min: 1 });
+  if (salahNominal) return NextResponse.json({ sukses: false, pesan: salahNominal });
 
   if (DEMO_MODE) return NextResponse.json({ sukses: true, pesan: 'Pengeluaran dicatat (demo, gak tersimpan)' });
 

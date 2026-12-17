@@ -2,13 +2,14 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Icon } from '@/lib/icons';
+import { apiFetch } from '@/lib/api';
 import { rp, formatRibuan, ITEM_ICONS, ITEM_KATEGORI } from '@/lib/format';
 import { HargaAngkatanPanel } from '@/components/HargaAngkatanPanel';
 
 function ItemRow({ i, idxFlat, itemList, editItemNama, setEditItemNama, editItemTargetVal, setEditItemTargetVal, simpanTargetItem, ubahItemMeta, pindahUrutanItem, loadingUrutan, loadingItem, hapusItem }) {
   return (
     <div className="item-manage-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-      <div style={{ display: 'flex', alignItems: 'center', width: '100%', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', width: '100%', gap: 8 }}>
         <div className="reorder-btns">
           <button type="button" className="reorder-btn" disabled={loadingUrutan || idxFlat === 0} onClick={() => pindahUrutanItem(i.nama, -1)} title="Naikkan urutan">
             <Icon name="up" size={11} />
@@ -18,7 +19,7 @@ function ItemRow({ i, idxFlat, itemList, editItemNama, setEditItemNama, editItem
           </button>
         </div>
         <span className="ic-badge" style={{ width: 26, height: 26 }}><Icon name={i.icon || 'receipt'} size={13} /></span>
-        <span className="nm" style={{ flex: 1 }}>{i.nama}</span>
+        <span className="nm" style={{ flex: '1 1 120px', minWidth: 0 }}>{i.nama}</span>
         {editItemNama === i.nama ? (
           <>
             <input
@@ -97,11 +98,11 @@ function SppTargetPanel({ kelasList }) {
   const [status, setStatus] = useState(null);
 
   useEffect(() => {
-    fetch('/api/spp-target').then(r => r.json()).then(data => { setTarget(data && !data.pesan ? data : {}); setLoading(false); });
+    apiFetch('/api/spp-target').then(r => r.json()).then(data => { setTarget(data && !data.pesan ? data : {}); setLoading(false); });
   }, []);
 
   async function simpan(kelas) {
-    const res = await fetch('/api/spp-target', {
+    const res = await apiFetch('/api/spp-target', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kelas, target: onlyDigitsSpp(editVal) }),
     }).then(r => r.json());

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Icon } from '@/lib/icons';
+import { apiFetch } from '@/lib/api';
 import { rp, rpSigned, rpSingkat, formatRibuan, ddmmyyyyToIso, isoToDdmmyyyy, KATEGORI_PENGELUARAN } from '@/lib/format';
 
 const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -25,7 +26,7 @@ export function KasTab({ p }) {
   }
   useEffect(() => {
     if (role !== 'admin') return;
-    fetch('/api/laporan-bulanan', { method: 'POST' }).then(r => r.json()).then(res => {
+    apiFetch('/api/laporan-bulanan', { method: 'POST' }).then(r => r.json()).then(res => {
       if (res.sukses) setDaftarItemLaporan(res.items);
     });
   }, [role]);

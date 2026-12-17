@@ -32,13 +32,13 @@ export function SiswaTab({ p }) {
         <input value={rombelBaru} onChange={e => setRombelBaru(e.target.value)} placeholder="rombel dipisah koma: A,B,C" maxLength={30} onKeyDown={e => e.key === 'Enter' && buatRombel()} />
         <div className="hint-text">Contoh A,B,C → KELAS 1-A, 1-B, 1-C … 6-A, 6-B, 6-C. Yang sudah ada dilewati.</div>
         <button disabled={loadingSiswa} onClick={buatRombel} className="btn-icon">
-          {loadingSiswa ? <span className="spinner" /> : <Icon name="plus" size={15} />} Buat Kelas Berrombel
+          {loadingSiswa ? <span className="spinner" /> : <Icon name="plus" size={15} />} Buat Kelas Berombel
         </button>
 
         <hr className="field-divider" />
 
-        <label>Tambah Kelas Baru (beri nama)</label>
-        <input value={namaKelasBaru} onChange={e => setNamaKelasBaru(e.target.value)} placeholder="contoh: KELAS 1-D" maxLength={30} onKeyDown={e => e.key === 'Enter' && tambahKelas()} />
+        <label htmlFor="kelas-nama-baru">Tambah Kelas Baru (beri nama)</label>
+        <input id="kelas-nama-baru" value={namaKelasBaru} onChange={e => setNamaKelasBaru(e.target.value)} placeholder="contoh: KELAS 1-D" maxLength={30} onKeyDown={e => e.key === 'Enter' && tambahKelas()} />
         <button disabled={loadingSiswa} onClick={tambahKelas} className="btn-icon">
           {loadingSiswa ? <span className="spinner" /> : <Icon name="plus" size={15} />} Tambah Kelas
         </button>
@@ -57,8 +57,8 @@ export function SiswaTab({ p }) {
 
         <hr className="field-divider" />
 
-        <label>Pindah {siswaPilih.length} Siswa Tercentang ke Kelas</label>
-        <select value={kelasTujuan} onChange={e => setKelasTujuan(e.target.value)}>
+        <label htmlFor="siswa-kelas-tujuan">Pindah {siswaPilih.length} Siswa Tercentang ke Kelas</label>
+        <select id="siswa-kelas-tujuan" value={kelasTujuan} onChange={e => setKelasTujuan(e.target.value)}>
           <option value="">— pilih kelas tujuan —</option>
           {kelasList.filter(k => k !== kelasSiswa).map(k => <option key={k} value={k}>{k}</option>)}
         </select>
@@ -68,8 +68,8 @@ export function SiswaTab({ p }) {
 
         <hr className="field-divider" />
 
-        <label>Siswa Dipilih untuk Dihapus</label>
-        <select value={siswaHapus} onChange={e => setSiswaHapus(e.target.value)}>
+        <label htmlFor="siswa-hapus-pilih">Siswa Dipilih untuk Dihapus</label>
+        <select id="siswa-hapus-pilih" value={siswaHapus} onChange={e => setSiswaHapus(e.target.value)}>
           {siswaHapusList.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
         <button disabled={loadingSiswa} className="ghost-danger btn-icon" style={{ width: '100%' }} onClick={hapusSiswa}>

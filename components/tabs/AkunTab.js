@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Icon } from '@/lib/icons';
+import { apiFetch } from '@/lib/api';
 import { parseUaSingkat } from '@/lib/format';
 
 export function AkunTab({ p }) {
@@ -14,7 +15,7 @@ export function AkunTab({ p }) {
   async function gantiPassword() {
     if (passwordBaru !== passwordKonfirmasi) { setStatus({ sukses: false, pesan: 'Konfirmasi password baru gak cocok' }); return; }
     setLoading(true);
-    const res = await fetch('/api/account/password', {
+    const res = await apiFetch('/api/account/password', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ passwordLama, passwordBaru }),
     }).then(r => r.json());
@@ -25,7 +26,7 @@ export function AkunTab({ p }) {
   }
 
   return (
-    <div className="two-col-panels" style={{ gridTemplateColumns: '2fr 1fr' }}>
+    <div className="two-col-panels two-col-wide">
       <div className="panel">
         <div className="panel-title"><span className="ic-badge"><Icon name="lock" size={14} /></span> Ganti Password</div>
         <div className="panel-desc">Login sebagai <b>{nama}</b> ({role})</div>

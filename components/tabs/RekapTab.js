@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { Icon } from '@/lib/icons';
+import { apiFetch } from '@/lib/api';
 import { hitungStatus } from '@/lib/target';
 import { BarFill } from '@/components/BarFill';
 import { rp, rpSingkat, targetSebenarnya, ddmmyyyyToIso, isoToDdmmyyyy, BULAN_LIST } from '@/lib/format';
@@ -62,7 +63,7 @@ export function RekapTab({ p }) {
     if (!itemDrilldown) return;
     setLoadingDrilldown(true);
     setKelasDibuka(null);
-    const res = await fetch(`/api/rekap-item-bulan?item=${encodeURIComponent(itemDrilldown)}&tahun=${tahunDrilldown}&bulan=${bulanDrilldown}`).then(r => r.json());
+    const res = await apiFetch(`/api/rekap-item-bulan?item=${encodeURIComponent(itemDrilldown)}&tahun=${tahunDrilldown}&bulan=${bulanDrilldown}`).then(r => r.json());
     setHasilDrilldown(res.sukses ? res : null);
     setLoadingDrilldown(false);
   }
@@ -235,7 +236,7 @@ export function RekapTab({ p }) {
             <div className="panel-title"><span className="ic-badge"><Icon name="chart" size={14} /></span> % Lunas per Kelas</div>
             <div className="panel-desc">Persentase siswa yang sudah membayar semua item</div>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <select className="no-print" style={{ width: 'auto', margin: 0 }} value={rekapKelasFilter} onChange={e => setRekapKelasFilter(e.target.value)}>
               <option value="">Semua Kelas</option>
               {kelasList.map(k => <option key={k} value={k}>{k}</option>)}

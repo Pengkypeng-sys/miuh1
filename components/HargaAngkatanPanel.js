@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Icon } from '@/lib/icons';
+import { apiFetch } from '@/lib/api';
 import { rp, formatRibuan, onlyDigits } from '@/lib/format';
 
 // Harga tiap jenis pembayaran bisa beda per angkatan (siswa.angkatan). Kolom kosong = ikut harga standar item.
@@ -15,7 +16,7 @@ export function HargaAngkatanPanel({ askConfirm, tutupConfirm, popupSukses }) {
 
   function muat() {
     setError(null);
-    return fetch('/api/harga-angkatan').then(r => r.json())
+    return apiFetch('/api/harga-angkatan').then(r => r.json())
       .then(res => { if (res.items) { setData(res); setAngkatan(a => a ?? res.angkatan[0] ?? null); } else setError(res.pesan || 'Gagal memuat harga angkatan'); })
       .catch(() => setError('Gagal memuat harga angkatan'));
   }
@@ -37,7 +38,7 @@ export function HargaAngkatanPanel({ askConfirm, tutupConfirm, popupSukses }) {
       async () => {
         tutupConfirm();
         setLoading(true);
-        const res = await fetch('/api/harga-angkatan', {
+        const res = await apiFetch('/api/harga-angkatan', {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ angkatan, harga: Object.fromEntries(berubah.map(it => [it.id, onlyDigits(nilai(it.id))])) }),
         }).then(r => r.json()).catch(() => ({ sukses: false, pesan: 'Koneksi gagal, harga belum tersimpan' }));

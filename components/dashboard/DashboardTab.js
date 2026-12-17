@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { rp } from '@/lib/format';
+import { apiFetch } from '@/lib/api';
 import { StatCard } from './StatCard';
 import { PaymentChart } from './PaymentChart';
 import { StatusDonut } from './StatusDonut';
@@ -18,7 +19,7 @@ export function DashboardTab({ p }) {
 
   function muat() {
     setError(null);
-    fetch('/api/dashboard').then(r => r.json())
+    apiFetch('/api/dashboard').then(r => r.json())
       .then(res => (res.totals ? setData(res) : setError(res.pesan || 'Data dashboard belum tersedia')))
       .catch(() => setError('Gagal memuat dashboard'));
   }
@@ -50,8 +51,8 @@ export function DashboardTab({ p }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon="students" label="Total Siswa" value={totals.siswa.toLocaleString('id-ID')} hint={`${perKelas.length} kelas aktif`} />
+      <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]">
+        <StatCard icon="students" label="Total Siswa" value={totals.siswa.toLocaleString('id-ID')} hint={`${perKelas.filter(k => k.siswa > 0).length} kelas berisi siswa`} />
         <StatCard icon="money" tone="accent" label="Pembayaran Bulan Ini" value={rp(bulanIni.total)} hint={bulanIni.label} />
         <StatCard icon="wallet" tone="danger" label="Total Tunggakan" value={rp(totals.tunggakan)} hint={`${totals.menunggak} siswa belum lunas`} />
         {persenTarget != null && <StatCard icon="chart" tone="neutral" label="Target Tercapai" value={`${persenTarget}%`} hint={`${rp(totals.terbayar)} dari ${rp(totals.target)}`} />}

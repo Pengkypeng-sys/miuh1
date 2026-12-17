@@ -5,13 +5,13 @@
 /* ===== PALET — diambil dari public/logo-mi.png (hijau lambang, emas padi, netral abu) =====
    Channel RGB dipakai tailwind.config.js (mendukung opacity: bg-primary/20). */
 :root {
-  --c-primary: 10 140 76;               /* hijau logo #0c9c54, digelapkan sedikit biar teks putih tetap terbaca */
-  --c-primary-dark: 7 101 58;           /* turunan hijau tua logo #0c6c3c */
+  --c-primary: 8 122 66;                /* hijau logo #0c9c54, digelapkan ke #087a42 supaya teks putih di atasnya >= 5,4:1 (AA) */
+  --c-primary-dark: 5 88 48;            /* turunan hijau tua logo #0c6c3c */
   --c-primary-container: 6 48 31;       /* sidebar gelap — turunan primary */
   --c-on-primary-container: 159 220 185;
   --c-primary-fixed: 205 238 219;
-  --c-primary-fixed-variant: 7 101 58;
-  --c-secondary: 10 140 76;
+  --c-primary-fixed-variant: 5 88 48;
+  --c-secondary: 8 122 66;
   --c-secondary-container: 205 238 219;
   --c-accent: 242 183 5;                /* emas padi di logo */
   --c-accent-container: 253 242 204;
@@ -71,7 +71,7 @@
   button:focus-visible, select:focus-visible, input:focus-visible, .nav-item:focus-visible { @apply outline-none ring-2 ring-primary/25; }
   button:hover { @apply brightness-110 shadow-md; }
   button:active { @apply scale-[.98]; }
-  button:disabled { @apply bg-outline-variant cursor-not-allowed shadow-none brightness-100; }
+  button:disabled { @apply bg-surface-container-high text-on-surface-variant cursor-not-allowed shadow-none brightness-100; }
   table { @apply w-full border-collapse text-sm; min-width: 320px; }
   th, td { @apply px-3.5 py-2.5 text-left border-b border-surface-container-high; font-variant-numeric: tabular-nums; }
   th.num, td.num { @apply text-right; }
@@ -313,9 +313,10 @@
   .collapsible summary:hover { @apply text-primary; }
   .collapsible .table-wrap { @apply mt-2.5; }
 
-  .two-col-panels { @apply grid gap-6 items-start; grid-template-columns: 1fr 1fr; }
+  .two-col-panels { @apply grid gap-6 items-start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .two-col-panels.two-col-wide { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .two-col-panels .panel { @apply mb-0; }
-  @media (max-width: 900px) { .two-col-panels { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .two-col-panels, .two-col-panels.two-col-wide { grid-template-columns: minmax(0, 1fr); } }
   .panel-title { @apply text-[14.5px] font-bold m-0 mb-1 flex items-center gap-2.5 tracking-tight; }
   .panel-title .ic-badge {
     @apply w-[27px] h-[27px] rounded-lg bg-primary-fixed/30 text-primary-container flex items-center justify-center text-[13px] flex-shrink-0 transition-transform;
@@ -327,8 +328,9 @@
   .btnrow button { @apply flex-1 mt-5; }
 
   /* ===== PEMBAYARAN LAYOUT ===== */
-  .bayar-grid { @apply grid gap-6 items-start; grid-template-columns: minmax(380px, 620px) 1fr; }
-  @media (max-width: 900px) { .bayar-grid { grid-template-columns: 1fr; } }
+  .bayar-grid { @apply grid gap-6 items-start; grid-template-columns: minmax(380px, 620px) minmax(0, 1fr); }
+  .bayar-grid > * { min-width: 0; } /* tabel lebar di dalam panel tidak boleh melebarkan kolom/halaman */
+  @media (max-width: 900px) { .bayar-grid { grid-template-columns: minmax(0, 1fr); } }
   .siswa-card { @apply flex items-center gap-3 pb-4 mb-4 border-b border-surface-container-high; }
   .siswa-card .avatar {
     @apply w-11 h-11 rounded-full bg-primary-fixed/30 text-primary-container flex items-center justify-center font-bold text-[15px] flex-shrink-0;

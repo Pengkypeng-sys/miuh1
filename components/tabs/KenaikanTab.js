@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Icon } from '@/lib/icons';
+import { apiFetch } from '@/lib/api';
 
 export function KenaikanTab({ p }) {
   const { kenaikanKelas, loadingKenaikan, statusKenaikan, rekap } = p;
@@ -11,14 +12,14 @@ export function KenaikanTab({ p }) {
 
   async function backupSekarang() {
     setLoadingBackup(true);
-    const res = await fetch('/api/cron-backup', { method: 'POST' }).then(r => r.json());
+    const res = await apiFetch('/api/cron-backup', { method: 'POST' }).then(r => r.json());
     setStatusBackup(res);
     setLoadingBackup(false);
   }
 
   async function backfillSppBulanan() {
     setLoadingBackfill(true);
-    const res = await fetch('/api/spp-bulanan/backfill', { method: 'POST' }).then(r => r.json());
+    const res = await apiFetch('/api/spp-bulanan/backfill', { method: 'POST' }).then(r => r.json());
     setStatusBackfill(res);
     setLoadingBackfill(false);
   }

@@ -3,6 +3,7 @@ import { db, throwIfError, kelasValid, targetSppKelas } from '@/lib/db';
 import { getSession, kelasDiizinkan } from '@/lib/auth';
 import { itemBerlaku } from '@/lib/kelasNama';
 import { DEMO_MODE, DEMO_ITEMS } from '@/lib/demoData';
+import { pesanNominal } from '@/lib/format';
 
 // Catatan kompatibilitas: field `kolom` di response dulu artinya nomor kolom sheet,
 // sekarang cuma id baris item_pembayaran — frontend pakai ini sebagai id unik doang
@@ -37,6 +38,9 @@ export async function POST(req) {
 
   const { nama, target, kelas, icon, kategori } = await req.json();
   if (!nama || !nama.trim()) return NextResponse.json({ sukses: false, pesan: 'Nama item tidak boleh kosong' });
+  if (nama.trim().length > 60) return NextResponse.json({ sukses: false, pesan: 'Nama item maksimal 60 karakter' });
+  const salahTarget = pesanNominal(target ?? 0);
+  if (salahTarget) return NextResponse.json({ sukses: false, pesan: salahTarget });
   const namaFinal = nama.trim().toUpperCase();
   const kelasScope = Array.isArray(kelas) && kelas.length ? kelas : null;
 
@@ -69,6 +73,8 @@ export async function PUT(req) {
 
   const { nama, target, icon, kategori } = await req.json();
   if (!nama) return NextResponse.json({ sukses: false, pesan: 'Nama item tidak boleh kosong' });
+  const salahTarget = target === undefined ? null : pesanNominal(target || 0);
+  if (salahTarget) return NextResponse.json({ sukses: false, pesan: salahTarget });
 
   if (DEMO_MODE) return NextResponse.json({ sukses: true, pesan: `"${nama}" diubah (demo, gak tersimpan)` });
 

@@ -4,7 +4,7 @@ import { getSession, kelasDiizinkan } from '@/lib/auth';
 import { logAction } from '@/lib/log';
 import { DEMO_MODE } from '@/lib/demoData';
 import { hitungStatus } from '@/lib/target';
-import { METODE_TABUNGAN } from '@/lib/format';
+import { METODE_TABUNGAN, pesanNominal } from '@/lib/format';
 import { tarikTabungan, kembalikanTabungan } from '@/lib/tabungan';
 import { muatHargaAngkatan, hargaItem } from '@/lib/harga';
 
@@ -22,7 +22,8 @@ export async function POST(req) {
   }
 
   let angka = Number(nominal);
-  if (!Number.isFinite(angka) || angka < 0) return NextResponse.json({ sukses: false, pesan: 'Nominal gak valid' });
+  const salahNominal = pesanNominal(angka);
+  if (salahNominal) return NextResponse.json({ sukses: false, pesan: salahNominal });
   if (!(await kelasValid(kelas))) return NextResponse.json({ sukses: false, pesan: 'Kelas gak valid' });
   if (!kelasDiizinkan(session, kelas)) return NextResponse.json({ sukses: false, pesan: 'Gak bisa akses kelas ini' });
 
